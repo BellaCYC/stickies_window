@@ -124,31 +124,18 @@ namespace Stickies_Window
         readonly List<NoteForm> notes = new List<NoteForm>();
         readonly NotifyIcon tray;
         readonly System.Windows.Forms.Timer saveTimer;
-        readonly System.Windows.Forms.Timer edgeTimer = new System.Windows.Forms.Timer();
-        int edgeSince = -1;
-
-        void CheckTopEdge()
-        {
-            try
-            {
-                Point p = Cursor.Position;
-                Rectangle sb = Screen.FromPoint(p).Bounds;
-                bool atEdge = p.Y <= sb.Top + 1 && Math.Abs(p.X - (sb.Left + sb.Width / 2)) < sb.Width / 8
-                              && Control.MouseButtons == MouseButtons.None;
-                if (!atEdge) { edgeSince = -1; return; }
-                if (edgeSince < 0) { edgeSince = Environment.TickCount; return; }
-                if (Environment.TickCount - edgeSince > 350)
-                {
-                    edgeSince = int.MaxValue / 2;            // once per visit to the edge
-                    if (!OverviewForm.IsOpen) OverviewForm.ShowOverview();
-                }
-            }
-            catch { }
-        }
         readonly Control uiThread = new Control();
         readonly System.Threading.EventWaitHandle showEvent;
         HotkeyWindow hotkey;
-        ToolStripMenuItem trayNewNote, trayOverview, trayShot;
+        ToolStripMenuItem trayNewNote, trayOverview, trayShot, trayIsland;
+
+        // Switches the island at the top of the screen on or off (remembered)
+        public void SetIsland(bool on)
+        {
+            Data.IslandOn = on;
+            if (on) OverviewForm.Start(); else OverviewForm.Stop();
+            QueueSave();
+        }
         bool settingsOpen;
         DateTime lastSaveWarning = DateTime.MinValue;
         readonly Random rng = new Random();
@@ -194,6 +181,7 @@ namespace Stickies_Window
             menu.Opening += (s, e) =>
             {
                 trayReopen.Enabled = closed.Count > 0;
+                trayIsland.Checked = Data.IslandOn;
                 trayHidden.DropDownItems.Clear();
                 foreach (var n in notes.ToList())
                 {
@@ -212,6 +200,8 @@ namespace Stickies_Window
             menu.Items.Add("Bring All to Front", null, (s, e) => BringAllToFront());
             trayOverview = new ToolStripMenuItem("Notes Overview", null, (s, e) => OverviewForm.ShowOverview());
             menu.Items.Add(trayOverview);
+            trayIsland = new ToolStripMenuItem("Show Island", null, (s, e) => SetIsland(!Data.IslandOn));
+            menu.Items.Add(trayIsland);
             trayShot = new ToolStripMenuItem("Screenshot to Note", null, (s, e) => uiThread.BeginInvoke((Action)Screenshot.Take));
             menu.Items.Add(trayShot);
             menu.Items.Add(new ToolStripSeparator());
@@ -239,10 +229,8 @@ namespace Stickies_Window
             hotkey.Pressed += OnHotkey;
             ApplyHotkeys(true);
 
-            // Push the mouse to the top-middle edge of the screen and hold it there: the Notes Overview drops down
-            edgeTimer.Interval = 100;
-            edgeTimer.Tick += (s, e) => CheckTopEdge();
-            edgeTimer.Start();
+            // The island: a tiny tab at the top edge of the screen that opens into the Notes Overview
+            if (Data.IslandOn) OverviewForm.Start();
 
             // Save everything when Windows shuts down or you sign out
             Microsoft.Win32.SystemEvents.SessionEnding += (s, e) => SaveAll();

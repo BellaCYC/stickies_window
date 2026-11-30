@@ -88,6 +88,7 @@ namespace Stickies_Window
         public bool MacCaret = true;             // thin rounded blinking text cursor like macOS
         public bool SnapNotes = true;            // notes stick to each other's edges like magnets when dragged close
         public bool EnglishOnly = false;         // true = Chinese and other input methods (IME) are switched off in notes
+        public bool IslandOn = true;             // the island at the top of the screen (opens the Notes Overview)
 
         // Links attached to images: the picture's fingerprint and the web address it opens
         public List<ImageLink> ImageLinks = new List<ImageLink>();

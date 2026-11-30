@@ -65,11 +65,16 @@ All of these can be changed in Settings > Formatting. Press a shortcut again to 
 - **Links:** just type or paste a web address and it becomes clickable on its own.
 - **Highlight:** by default the color adapts to the note color and its text color, so it always shows up and the text stays readable. You can choose a highlight color for each note color in Settings > Colors (the "Hl" button).
 
-## Notes overview
+## Notes overview (the island)
 
-Push the mouse to the **top middle edge of the screen** and hold it there for a moment (like a Dynamic Island), or press `Ctrl+Shift+O` in a note, `Alt+Shift+O` from anywhere, or use the tray menu. An iOS-style rounded frosted glass panel slides down from the top of the screen; the glass blurs and tints with whatever is behind it. Every note is a card in its own color, newest first, and the cards float in one after another.
+Like StillLife's island: a tiny dark tab hangs from the **top middle edge of the screen**.
 
-- Just type to search every note (Chinese too), `Up` / `Down` to move, `Enter` or a click to open the note, `Esc` to clear the search or close. Clicking anywhere else closes it.
+- Point at it: it grows into a small dark pill with a dot for each note and the count.
+- Stay a moment or click: it opens into a small frosted-glass plate with every note as a card (newest first).
+- Type to search (Chinese too), `Up` / `Down`, `Enter` or a click opens the note.
+- Close it any time: move the mouse away, press `Esc`, click the x, or click anywhere else.
+- `Ctrl+Shift+O` in a note, `Alt+Shift+O` from anywhere, or the tray menu open it directly.
+- Right-click the island to hide it; tray menu > Show Island brings it back.
 
 ## Drawing on a note
 
@@ -87,7 +92,7 @@ Push the mouse to the **top middle edge of the screen** and hold it there for a 
 
 ## Image links
 
-- Click an image, press `Ctrl+K`, and paste a web address. Clicking the image opens it. Leave it empty to remove the link.
+- **Double-click** an image (or click it and press `Ctrl+K`) to add or change its link. **One click** on a linked image opens the link; the cursor turns into a hand over it. Leave the address empty to remove the link.
 - An image copied from Chrome or Edge ("Copy image") and pasted with `Ctrl+V` gets the page it came from as its link automatically.
 - How it works: the link is not stored in the text (the text engine has nowhere to keep it). The picture's data is fingerprinted, and the fingerprint is linked to the address in `notes.xml`. So the link follows the picture when you move it, cut and paste it, or copy it into another note. (Links are not included in `.sticky` / `.rtf` exports.)
 

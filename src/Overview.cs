@@ -9,15 +9,16 @@ using System.Windows.Forms;
 
 namespace Stickies_Window
 {
-    // Notes Overview, iOS style: a frosted-glass panel that slides down from the top of the screen.
-    // The glass blurs and tints with whatever is behind it (Windows acrylic). Every note is a card in its own
-    // color, newest first; the cards float in one after another.
-    //   Type to search all notes (Chinese works too), Up / Down to move, Enter or a click opens, Esc closes.
+    // The island (same idea as StillLife's): a tiny dark tab sits flush against the top edge of the screen.
+    //   Point at it         -> it grows into a small dark pill showing how many notes you have ("glance")
+    //   Stay a moment/click -> it opens into a small frosted-glass plate with every note as a card ("open")
+    //   Move away, Esc, click elsewhere or the x -> it folds back into the tab.
+    // Ctrl+Shift+O / Alt+Shift+O / the tray open it directly. Right-click the island to hide it
+    // (Tray > Show Island brings it back). Shapes move with a little spring, like StillLife.
     class OverviewForm : Form
     {
         static OverviewForm current;
 
-        // ---------- Windows plumbing ----------
         [StructLayout(LayoutKind.Sequential)] struct SIZE { public int cx, cy; public SIZE(int x, int y) { cx = x; cy = y; } }
         [StructLayout(LayoutKind.Sequential)] struct POINT { public int x, y; public POINT(int a, int b) { x = a; y = b; } }
         [StructLayout(LayoutKind.Sequential, Pack = 1)] struct BLENDFUNCTION { public byte BlendOp, BlendFlags, SourceConstantAlpha, AlphaFormat; }
@@ -35,35 +36,61 @@ namespace Stickies_Window
         [DllImport("gdi32.dll")] static extern IntPtr CreateRoundRectRgn(int x1, int y1, int x2, int y2, int w, int h);
         [DllImport("user32.dll")] static extern int SetWindowRgn(IntPtr hWnd, IntPtr hRgn, bool redraw);
         [DllImport("user32.dll")] static extern int SetWindowCompositionAttribute(IntPtr hwnd, ref WindowCompositionAttributeData data);
+        [DllImport("user32.dll")] static extern int GetWindowLong(IntPtr h, int index);
+        [DllImport("user32.dll")] static extern int SetWindowLong(IntPtr h, int index, int value);
 
-        const int WS_EX_LAYERED = 0x80000, WS_EX_TOOLWINDOW = 0x80, ULW_ALPHA = 2;
+        const int WS_EX_LAYERED = 0x80000, WS_EX_TOOLWINDOW = 0x80, WS_EX_TRANSPARENT = 0x20, WS_EX_NOACTIVATE = 0x08000000,
+                  GWL_EXSTYLE = -20, ULW_ALPHA = 2;
 
         static int S(int v) { return NoteForm.S(v); }
 
-        // ---------- state ----------
+        // StillLife colors
+        static readonly Color InkC = Color.FromArgb(0x2F, 0x2E, 0x2B);
+        static readonly Color GlassC = Color.FromArgb(0xF8, 0xF6, 0xF2);
+        static readonly Color Soft = Color.FromArgb(0x5A, 0x56, 0x50);
+        static readonly Color PillText = Color.FromArgb(0xE9, 0xE4, 0xDC);
+
+        enum St { Rest, Glance, Open }
+        St state = St.Rest;
+        int stateSince, awaySince = -1;
+        bool openedByKey, allowClose, accentOn;
+
+        // the animated shape (physical pixels) and its spring velocities
+        float w, h, gap, vw, vh, vg, fade;
+
         readonly Timer tick = new Timer();
         List<NoteForm> shown = new List<NoteForm>();
         string query = "";
         int selected, hover = -1;
         float scroll, scrollTarget;
-        float open;                  // 0 = hidden, 1 = fully shown
-        bool closing;
-        DateTime animStart;
         bool caretOn = true;
         DateTime caretAt = DateTime.Now;
-        bool dirty = true;
-        int W, H, R;
-        Point home;                  // where the panel rests
 
-        static readonly Color Ink = Color.FromArgb(0x1C, 0x1C, 0x1E);
-        static readonly Color Soft = Color.FromArgb(0x6E, 0x6E, 0x73);
+        // ---------- starting, stopping, opening ----------
+        public static bool IsOpen { get { return current != null && !current.IsDisposed && current.state == St.Open; } }
+        public static bool Running { get { return current != null && !current.IsDisposed; } }
 
-        public static bool IsOpen { get { return current != null && !current.IsDisposed && current.Visible && !current.closing; } }
+        public static void Start()
+        {
+            if (Running) return;
+            current = new OverviewForm();
+            current.Show();
+        }
 
+        public static void Stop()
+        {
+            if (!Running) return;
+            current.allowClose = true;
+            current.Close();
+            current = null;
+        }
+
+        // Opens the plate directly (shortcut, tray, menu)
         public static void ShowOverview()
         {
-            if (current == null || current.IsDisposed) current = new OverviewForm();
-            current.Open();
+            Start();
+            current.openedByKey = true;
+            current.Go(St.Open);
         }
 
         OverviewForm()
@@ -74,64 +101,73 @@ namespace Stickies_Window
             AutoScaleMode = AutoScaleMode.None;
             TopMost = true;
             KeyPreview = true;
-            Text = "Notes Overview";
+            Text = "Stickies Island";
+            w = RestSize.Width; h = RestSize.Height; gap = 0;
+            Bounds = new Rectangle(0, 0, (int)w, (int)h);
             tick.Interval = 15;
             tick.Tick += (s, e) => Step();
+            tick.Start();
         }
+
+        protected override bool ShowWithoutActivation { get { return true; } }
 
         protected override CreateParams CreateParams
         {
             get
             {
                 CreateParams cp = base.CreateParams;
-                cp.ExStyle |= WS_EX_LAYERED | WS_EX_TOOLWINDOW;
+                cp.ExStyle |= WS_EX_LAYERED | WS_EX_TOOLWINDOW | WS_EX_TRANSPARENT | WS_EX_NOACTIVATE;
                 return cp;
             }
         }
 
-        // ---------- opening and closing (with motion) ----------
-        void Open()
-        {
-            Rectangle wa = Screen.FromPoint(Cursor.Position).WorkingArea;
-            W = S(400);
-            H = Math.Min(S(580), wa.Height - S(60));
-            R = S(22);
-            home = new Point(wa.Left + (wa.Width - W) / 2, wa.Top + S(14));
-            query = "";
-            scroll = scrollTarget = 0;
-            hover = -1;
-            Reload();
+        Size RestSize { get { return new Size(S(56), S(6)); } }          // the tab: tiny, flush to the edge
+        Size GlanceSize { get { return new Size(S(190), S(30)); } }
+        Size OpenSize { get { return new Size(S(320), Math.Min(S(400), Screen.PrimaryScreen.Bounds.Height - S(80))); } }
 
-            if (!Visible)
+        void Go(St s)
+        {
+            St was = state;
+            state = s;
+            stateSince = Environment.TickCount;
+            awaySince = -1;
+            if (s == St.Open)
             {
-                Bounds = new Rectangle(home.X, home.Y - S(20), W, H);
-                open = 0;
-                closing = false;
-                animStart = DateTime.Now;
-                Show();
-                ApplyShape();
+                if (was != St.Open) { query = ""; scroll = scrollTarget = 0; hover = -1; }
+                Reload();
+                SetExStyle(false, true);
+                SetAccent(true);
+                Activate();
+                caretOn = true;
             }
-            else closing = false;
-            Activate();
-            dirty = true;
-            tick.Start();
-            Render();
+            else
+            {
+                SetAccent(false);
+                SetExStyle(s == St.Rest, false);
+                openedByKey = false;
+            }
         }
 
-        void CloseAnimated()
+        void SetExStyle(bool clickThrough, bool activatable)
         {
-            if (closing || !Visible) return;
-            closing = true;
-            animStart = DateTime.Now;
+            if (!IsHandleCreated) return;
+            int ex = GetWindowLong(Handle, GWL_EXSTYLE);
+            ex = clickThrough ? (ex | WS_EX_TRANSPARENT) : (ex & ~WS_EX_TRANSPARENT);
+            ex = activatable ? (ex & ~WS_EX_NOACTIVATE) : (ex | WS_EX_NOACTIVATE);
+            SetWindowLong(Handle, GWL_EXSTYLE, ex);
         }
 
-        void ApplyShape()
+        // frosted glass behind the open plate only
+        // (Windows' blur would fill the whole rectangle and square the corners off, so like StillLife the plate
+        // uses a soft 96% glass color instead and keeps its rounded corners.)
+        void SetAccent(bool on)
         {
-            try { SetWindowRgn(Handle, CreateRoundRectRgn(0, 0, W + 1, H + 1, R * 2 + 4, R * 2 + 4), true); } catch { }
+            on = false;
+            if (on == accentOn || !IsHandleCreated) return;
+            accentOn = on;
             try
             {
-                // acrylic: blurs and tints with what is behind the panel (Windows 10 1803 and later)
-                var accent = new AccentPolicy { AccentState = 4, AccentFlags = 2, GradientColor = 0x26F7F3EE };
+                var accent = new AccentPolicy { AccentState = on ? 4 : 0, AccentFlags = 2, GradientColor = 0x30F2F6F8 };
                 int size = Marshal.SizeOf(accent);
                 IntPtr p = Marshal.AllocHGlobal(size);
                 try
@@ -145,32 +181,255 @@ namespace Stickies_Window
             catch { }
         }
 
-        static float EaseOut(float t) { t = Math.Max(0, Math.Min(1, t)); return 1 - (float)Math.Pow(1 - t, 3); }
-
-        void Step()
-        {
-            double ms = (DateTime.Now - animStart).TotalMilliseconds;
-            if (closing)
-            {
-                open = 1 - EaseOut((float)(ms / 170.0));
-                dirty = true;
-                if (open <= 0.001f) { closing = false; tick.Stop(); Hide(); return; }
-            }
-            else if (open < 1)
-            {
-                open = EaseOut((float)(ms / 260.0));
-                dirty = true;
-            }
-            if (Math.Abs(scroll - scrollTarget) > 0.5f) { scroll += (scrollTarget - scroll) * 0.28f; dirty = true; }
-            else if (scroll != scrollTarget) { scroll = scrollTarget; dirty = true; }
-            if ((DateTime.Now - caretAt).TotalMilliseconds > 530) { caretOn = !caretOn; caretAt = DateTime.Now; dirty = true; }
-            if (dirty) Render();
-        }
+        void Fold() { if (state != St.Rest) Go(St.Rest); }
 
         protected override void OnDeactivate(EventArgs e)
         {
             base.OnDeactivate(e);
-            CloseAnimated();
+            if (state == St.Open) Fold();
+        }
+
+        protected override void OnFormClosing(FormClosingEventArgs e)
+        {
+            if (!allowClose && e.CloseReason == CloseReason.UserClosing) { e.Cancel = true; Fold(); return; }
+            tick.Stop();
+            base.OnFormClosing(e);
+        }
+
+        // ---------- every frame: follow the cursor, move the spring, draw ----------
+        Rectangle IslandRect()
+        {
+            Rectangle sb = Screen.PrimaryScreen.Bounds;
+            int iw = Math.Max(1, (int)Math.Round(w)), ih = Math.Max(1, (int)Math.Round(h));
+            return new Rectangle(sb.Left + (sb.Width - iw) / 2, sb.Top + (int)Math.Round(gap), iw, ih);
+        }
+
+        void Step()
+        {
+            Point p = Cursor.Position;
+            Rectangle r = IslandRect();
+            int now = Environment.TickCount;
+            if (state == St.Rest)
+            {
+                if (Rectangle.Inflate(r, S(10), S(6)).Contains(p) && Control.MouseButtons == MouseButtons.None) Go(St.Glance);
+            }
+            else if (state == St.Glance)
+            {
+                if (!Rectangle.Inflate(r, S(12), S(12)).Contains(p))
+                {
+                    if (awaySince < 0) awaySince = now;
+                    else if (now - awaySince > 200) Go(St.Rest);
+                }
+                else
+                {
+                    awaySince = -1;
+                    if (now - stateSince > 350) Go(St.Open);
+                }
+            }
+            else if (!openedByKey)
+            {
+                if (!Rectangle.Inflate(r, S(24), S(24)).Contains(p))
+                {
+                    if (awaySince < 0) awaySince = now;
+                    else if (now - awaySince > 250) Fold();
+                }
+                else awaySince = -1;
+            }
+
+            // a spring with a little overshoot, like StillLife's cubic-bezier(0.2, 0.9, 0.25, 1.12)
+            Size target = state == St.Rest ? RestSize : state == St.Glance ? GlanceSize : OpenSize;
+            float tg = state == St.Rest ? 0 : S(6);
+            const float k = 0.20f, damp = 0.68f;
+            vw = (vw + (target.Width - w) * k) * damp; w += vw;
+            vh = (vh + (target.Height - h) * k) * damp; h += vh;
+            vg = (vg + (tg - gap) * k) * damp; gap += vg;
+            fade += ((state == St.Open ? 1 : 0) - fade) * 0.18f;
+            if (Math.Abs(scroll - scrollTarget) > 0.5f) scroll += (scrollTarget - scroll) * 0.28f; else scroll = scrollTarget;
+            if ((DateTime.Now - caretAt).TotalMilliseconds > 530) { caretOn = !caretOn; caretAt = DateTime.Now; }
+            Render();
+        }
+
+        // ---------- drawing ----------
+        void Render()
+        {
+            if (!IsHandleCreated) return;
+            Rectangle r = IslandRect();
+            int rad = Math.Max(1, Math.Min(r.Height / 2, S(state == St.Open ? 24 : 16)));
+            bool flush = gap < S(2);          // the resting tab hangs from the very edge: only its lower corners are round
+            try
+            {
+                IntPtr rgn = flush ? CreateRoundRectRgn(0, -rad, r.Width + 1, r.Height + 1, rad * 2, rad * 2)
+                                   : CreateRoundRectRgn(0, 0, r.Width + 1, r.Height + 1, rad * 2, rad * 2);
+                SetWindowRgn(Handle, rgn, false);
+            }
+            catch { }
+
+            using (var bmp = new Bitmap(r.Width, r.Height, System.Drawing.Imaging.PixelFormat.Format32bppArgb))
+            {
+                using (Graphics g = Graphics.FromImage(bmp))
+                {
+                    g.SmoothingMode = SmoothingMode.AntiAlias;
+                    g.TextRenderingHint = TextRenderingHint.AntiAliasGridFit;
+                    // dark ink pill -> light frosted glass, following how far it has opened
+                    float o = Math.Max(0, Math.Min(1, (h - GlanceSize.Height) / (float)Math.Max(1, OpenSize.Height - GlanceSize.Height)));
+                    Color fill = Mix(Color.FromArgb(255, InkC), Color.FromArgb(245, GlassC), o);
+                    var shape = flush ? new Rectangle(0, -rad, r.Width - 1, r.Height + rad - 1) : new Rectangle(0, 0, r.Width - 1, r.Height - 1);
+                    using (var path = NoteForm.RoundRect(shape, rad))
+                    {
+                        using (var b = new SolidBrush(fill)) g.FillPath(b, path);
+                        if (o > 0.05f) using (var pen = new Pen(Color.FromArgb((int)(220 * o), 255, 255, 255), 1.2f)) g.DrawPath(pen, path);
+                    }
+                    if (state == St.Glance && h > GlanceSize.Height * 0.7f && o < 0.2f) DrawGlance(g, r.Size);
+                    if (fade > 0.02f && o > 0.6f) DrawPlate(g, r.Size, fade);
+                }
+                Push(bmp, r.Location);
+            }
+        }
+
+        static Color Mix(Color a, Color b, float t)
+        {
+            return Color.FromArgb((int)(a.A + (b.A - a.A) * t), (int)(a.R + (b.R - a.R) * t), (int)(a.G + (b.G - a.G) * t), (int)(a.B + (b.B - a.B) * t));
+        }
+
+        // the small dark pill: a dot per note color and the count
+        void DrawGlance(Graphics g, Size sz)
+        {
+            var notes = NoteManager.Instance.AllNotes;
+            int x = S(12), cy = sz.Height / 2, d = S(8);
+            foreach (var n in notes.Take(5))
+            {
+                using (var b = new SolidBrush(Palette.For(n.Data))) g.FillEllipse(b, x, cy - d / 2, d, d);
+                x += d + S(4);
+            }
+            using (var f = new Font("Segoe UI Semibold", 8.5f))
+            using (var b = new SolidBrush(PillText))
+            {
+                string t = notes.Count + (notes.Count == 1 ? " note" : " notes");
+                SizeF ts = g.MeasureString(t, f);
+                g.DrawString(t, f, b, sz.Width - S(14) - ts.Width, (sz.Height - ts.Height) / 2);
+            }
+        }
+
+        int ListTop { get { return S(88); } }
+        int CardH { get { return S(54); } }
+        int CardGap { get { return S(8); } }
+
+        Rectangle CardRect(int i, Size sz)
+        {
+            int y = ListTop + i * (CardH + CardGap) - (int)scroll;
+            return new Rectangle(S(12), y, sz.Width - S(24), CardH);
+        }
+
+        Rectangle CloseRect(Size sz) { return new Rectangle(sz.Width - S(36), S(12), S(22), S(22)); }
+
+        void DrawPlate(Graphics g, Size sz, float a)
+        {
+            int A = (int)(255 * Math.Min(1, a));
+            using (var fTitle = new Font("Segoe UI Semibold", 13f))
+            using (var fSmall = new Font("Segoe UI", 8.5f))
+            using (var ink = new SolidBrush(Color.FromArgb(A, InkC)))
+            using (var soft = new SolidBrush(Color.FromArgb(A * 200 / 255, Soft)))
+            {
+                g.DrawString("Notes", fTitle, ink, S(14), S(10));
+                SizeF ts = g.MeasureString("Notes", fTitle);
+                g.DrawString(shown.Count.ToString(), fSmall, soft, S(14) + ts.Width, S(17));
+            }
+            Rectangle cr = CloseRect(sz);
+            using (var b = new SolidBrush(Color.FromArgb(A * 30 / 255, 0, 0, 0))) g.FillEllipse(b, cr);
+            using (var p = new Pen(Color.FromArgb(A * 200 / 255, InkC), S(2) / 1.5f))
+            {
+                int m = S(7);
+                g.DrawLine(p, cr.Left + m, cr.Top + m, cr.Right - m, cr.Bottom - m);
+                g.DrawLine(p, cr.Right - m, cr.Top + m, cr.Left + m, cr.Bottom - m);
+            }
+
+            var pill = new Rectangle(S(12), S(46), sz.Width - S(24), S(30));
+            using (var path = NoteForm.RoundRect(pill, S(15)))
+            using (var b = new SolidBrush(Color.FromArgb(A * 18 / 255, 47, 46, 43)))
+                g.FillPath(b, path);
+            using (var f = new Font("Segoe UI", 9.5f))
+            {
+                float tx = pill.X + S(14), ty = pill.Y + (pill.Height - f.GetHeight(g)) / 2;
+                if (query.Length == 0)
+                    using (var b = new SolidBrush(Color.FromArgb(A * 150 / 255, Soft))) g.DrawString("Search notes", f, b, tx, ty);
+                else
+                    using (var b = new SolidBrush(Color.FromArgb(A, InkC))) g.DrawString(query, f, b, tx, ty);
+                if (caretOn && state == St.Open)
+                {
+                    float qw = query.Length == 0 ? 0 : g.MeasureString(query, f, PointF.Empty, StringFormat.GenericTypographic).Width;
+                    using (var p = new Pen(Color.FromArgb(A, InkC), S(2) / 1.5f))
+                        g.DrawLine(p, tx + qw + S(2), pill.Y + S(7), tx + qw + S(2), pill.Bottom - S(7));
+                }
+            }
+
+            Region old = g.Clip;
+            g.SetClip(new Rectangle(0, ListTop - S(4), sz.Width, Math.Max(1, sz.Height - ListTop - S(4))));
+            if (shown.Count == 0)
+                using (var f = new Font("Segoe UI", 9f))
+                using (var b = new SolidBrush(Color.FromArgb(A * 150 / 255, Soft)))
+                    g.DrawString(query.Length > 0 ? "No notes match" : "No notes yet", f, b, S(16), ListTop + S(10));
+            for (int i = 0; i < shown.Count; i++)
+            {
+                Rectangle r = CardRect(i, sz);
+                if (r.Bottom < ListTop - S(10) || r.Top > sz.Height) continue;
+                float t = Math.Max(0, Math.Min(1, a * 1.5f - i * 0.1f));
+                r.Offset(0, (int)(S(10) * (1 - t)));
+                DrawCard(g, shown[i], r, i == selected, i == hover, (int)(255 * t));
+            }
+            g.Clip = old;
+        }
+
+        void DrawCard(Graphics g, NoteForm n, Rectangle r, bool sel, bool hov, int alpha)
+        {
+            if (n.IsDisposed || alpha <= 0) return;
+            Color fill = Palette.For(n.Data), ink = n.DefaultText;
+            using (var path = NoteForm.RoundRect(r, S(14)))
+            {
+                using (var b = new SolidBrush(Color.FromArgb(alpha * 235 / 255, fill))) g.FillPath(b, path);
+                if (hov) using (var b = new SolidBrush(Color.FromArgb(alpha * 45 / 255, 255, 255, 255))) g.FillPath(b, path);
+                using (var p = new Pen(sel ? Color.FromArgb(alpha * 170 / 255, InkC) : Color.FromArgb(alpha * 70 / 255, 255, 255, 255), sel ? S(2) / 1.4f : 1))
+                    g.DrawPath(p, path);
+            }
+            string[] lines = n.PlainText.Replace("\r", "").Split('\n')
+                .Select(l => l.Replace("\uFFFC", "").Trim()).Where(l => l.Length > 0).Take(2).ToArray();
+            string title = lines.Length > 0 ? lines[0] : "(empty note)";
+            string rest = lines.Length > 1 ? lines[1] : " ";
+            using (var sf = new StringFormat(StringFormatFlags.NoWrap) { Trimming = StringTrimming.EllipsisCharacter })
+            using (var fT = new Font("Segoe UI Semibold", 9.5f))
+            using (var fB = new Font("Segoe UI", 8.5f))
+            using (var bInk = new SolidBrush(Color.FromArgb(alpha, ink)))
+            using (var bSoft = new SolidBrush(Color.FromArgb(alpha * 160 / 255, ink)))
+            {
+                string date = n.Data.Created.ToString("MMM d");
+                SizeF ds = g.MeasureString(date, fB);
+                int x = r.X + S(12), wdt = r.Width - S(24);
+                g.DrawString(date, fB, bSoft, r.Right - S(12) - ds.Width, r.Y + S(8));
+                g.DrawString(title, fT, bInk, new RectangleF(x, r.Y + S(7), wdt - ds.Width - S(6), S(20)), sf);
+                g.DrawString(rest, fB, bSoft, new RectangleF(x, r.Y + S(28), wdt, S(18)), sf);
+            }
+        }
+
+        void Push(Bitmap bmp, Point at)
+        {
+            IntPtr screen = GetDC(IntPtr.Zero);
+            IntPtr mem = CreateCompatibleDC(screen);
+            IntPtr hbmp = bmp.GetHbitmap(Color.FromArgb(0));
+            IntPtr old = SelectObject(mem, hbmp);
+            try
+            {
+                var size = new SIZE(bmp.Width, bmp.Height);
+                var src = new POINT(0, 0);
+                var dst = new POINT(at.X, at.Y);
+                var blend = new BLENDFUNCTION { BlendOp = 0, BlendFlags = 0, SourceConstantAlpha = 255, AlphaFormat = 1 };
+                UpdateLayeredWindow(Handle, screen, ref dst, ref size, mem, ref src, 0, ref blend, ULW_ALPHA);
+            }
+            finally
+            {
+                SelectObject(mem, old);
+                DeleteObject(hbmp);
+                DeleteDC(mem);
+                ReleaseDC(IntPtr.Zero, screen);
+            }
         }
 
         // ---------- the list ----------
@@ -183,25 +442,14 @@ namespace Stickies_Window
                 .ToList();
             selected = shown.Count > 0 ? 0 : -1;
             scrollTarget = 0;
-            dirty = true;
         }
 
-        int ListTop { get { return S(104); } }
-        int CardH { get { return S(76); } }
-        int CardGap { get { return S(10); } }
-
-        Rectangle CardRect(int i)
-        {
-            int y = ListTop + i * (CardH + CardGap) - (int)scroll;
-            return new Rectangle(S(16), y, W - S(32), CardH);
-        }
-
-        int MaxScroll { get { return Math.Max(0, shown.Count * (CardH + CardGap) - (H - ListTop - S(14))); } }
+        int MaxScroll { get { return Math.Max(0, shown.Count * (CardH + CardGap) - (OpenSize.Height - ListTop - S(10))); } }
 
         void EnsureVisible(int i)
         {
             if (i < 0) return;
-            int top = i * (CardH + CardGap), bottom = top + CardH, view = H - ListTop - S(14);
+            int top = i * (CardH + CardGap), bottom = top + CardH, view = OpenSize.Height - ListTop - S(10);
             if (top < scrollTarget) scrollTarget = top;
             else if (bottom > scrollTarget + view) scrollTarget = bottom - view;
             scrollTarget = Math.Max(0, Math.Min(MaxScroll, scrollTarget));
@@ -211,28 +459,24 @@ namespace Stickies_Window
         {
             if (i < 0 || i >= shown.Count) return;
             NoteForm n = shown[i];
-            CloseAnimated();
+            Fold();
             if (!n.IsDisposed) { n.RestoreNote(); n.FocusText(); }
         }
 
-        // ---------- keyboard ----------
+        // ---------- keyboard (open plate only) ----------
         protected override bool ProcessCmdKey(ref Message msg, Keys keyData)
         {
+            if (state != St.Open) return base.ProcessCmdKey(ref msg, keyData);
             switch (keyData)
             {
                 case Keys.Escape:
-                    if (query.Length > 0) { query = ""; Reload(); } else CloseAnimated();
+                    if (query.Length > 0) { query = ""; Reload(); } else Fold();
                     return true;
                 case Keys.Enter: OpenAt(selected); return true;
-                case Keys.Down:
-                    if (shown.Count > 0) { selected = Math.Min(shown.Count - 1, selected + 1); EnsureVisible(selected); dirty = true; }
-                    return true;
-                case Keys.Up:
-                    if (shown.Count > 0) { selected = Math.Max(0, selected - 1); EnsureVisible(selected); dirty = true; }
-                    return true;
-                case Keys.Control | Keys.Back:
-                    query = ""; Reload(); return true;
-                case Keys.Control | Keys.F: return true;          // the search box is always ready
+                case Keys.Down: if (shown.Count > 0) { selected = Math.Min(shown.Count - 1, selected + 1); EnsureVisible(selected); } return true;
+                case Keys.Up: if (shown.Count > 0) { selected = Math.Max(0, selected - 1); EnsureVisible(selected); } return true;
+                case Keys.Control | Keys.Back: query = ""; Reload(); return true;
+                case Keys.Control | Keys.F: return true;
                 case Keys.Control | Keys.V:
                     try { if (Clipboard.ContainsText()) { query += Clipboard.GetText().Replace("\r", " ").Replace("\n", " "); Reload(); } } catch { }
                     return true;
@@ -243,6 +487,7 @@ namespace Stickies_Window
         protected override void OnKeyPress(KeyPressEventArgs e)
         {
             base.OnKeyPress(e);
+            if (state != St.Open) return;
             if (e.KeyChar == '\b') { if (query.Length > 0) { query = query.Substring(0, query.Length - 1); Reload(); } }
             else if (!char.IsControl(e.KeyChar)) { query += e.KeyChar; Reload(); }
             caretOn = true;
@@ -253,204 +498,40 @@ namespace Stickies_Window
         // ---------- mouse ----------
         int CardAt(Point p)
         {
-            if (p.Y < ListTop) return -1;
-            for (int i = 0; i < shown.Count; i++) if (CardRect(i).Contains(p)) return i;
+            if (state != St.Open || p.Y < ListTop) return -1;
+            Size sz = IslandRect().Size;
+            for (int i = 0; i < shown.Count; i++) if (CardRect(i, sz).Contains(p)) return i;
             return -1;
         }
 
         protected override void OnMouseMove(MouseEventArgs e)
         {
             base.OnMouseMove(e);
-            int h = CardAt(e.Location);
-            if (h != hover) { hover = h; dirty = true; }
+            hover = CardAt(e.Location);
         }
-
-        protected override void OnMouseLeave(EventArgs e) { base.OnMouseLeave(e); hover = -1; dirty = true; }
 
         protected override void OnMouseDown(MouseEventArgs e)
         {
             base.OnMouseDown(e);
-            if (e.Button == MouseButtons.Left) OpenAt(CardAt(e.Location));
+            if (e.Button == MouseButtons.Right) { ShowIslandMenu(); return; }
+            if (e.Button != MouseButtons.Left) return;
+            if (state == St.Glance) { Go(St.Open); return; }
+            if (state != St.Open) return;
+            if (CloseRect(IslandRect().Size).Contains(e.Location)) { Fold(); return; }
+            OpenAt(CardAt(e.Location));
         }
 
         protected override void OnMouseWheel(MouseEventArgs e)
         {
             base.OnMouseWheel(e);
-            scrollTarget = Math.Max(0, Math.Min(MaxScroll, scrollTarget - e.Delta / 120f * S(70)));
-            dirty = true;
+            scrollTarget = Math.Max(0, Math.Min(MaxScroll, scrollTarget - e.Delta / 120f * S(60)));
         }
 
-        // ---------- drawing ----------
-        void Render()
+        void ShowIslandMenu()
         {
-            if (!IsHandleCreated || W <= 0 || H <= 0) return;
-            dirty = false;
-            float e = Math.Max(0, Math.Min(1, open));
-            using (var bmp = new Bitmap(W, H, System.Drawing.Imaging.PixelFormat.Format32bppArgb))
-            {
-                using (Graphics g = Graphics.FromImage(bmp))
-                {
-                    g.SmoothingMode = SmoothingMode.AntiAlias;
-                    g.TextRenderingHint = TextRenderingHint.AntiAliasGridFit;
-                    DrawPanel(g);
-                }
-                int y = home.Y - (int)(S(20) * (1 - e));
-                Push(bmp, new Point(home.X, y), (byte)(255 * e));
-            }
-        }
-
-        void DrawPanel(Graphics g)
-        {
-            var all = new Rectangle(1, 1, W - 3, H - 3);
-            // frosted glass: a light veil over the blurred background, brighter at the top
-            using (var path = NoteForm.RoundRect(all, R))
-            {
-                using (var b = new LinearGradientBrush(all, Color.FromArgb(95, 255, 255, 255), Color.FromArgb(55, 246, 244, 240), 90f))
-                    g.FillPath(b, path);
-                using (var p = new Pen(Color.FromArgb(170, 255, 255, 255), 1.2f)) g.DrawPath(p, path);
-            }
-
-            // header
-            using (var fTitle = new Font("Segoe UI Semibold", 17f))
-            using (var fCount = new Font("Segoe UI", 9.5f))
-            using (var ink = new SolidBrush(Ink))
-            using (var soft = new SolidBrush(Soft))
-            {
-                g.DrawString("Notes", fTitle, ink, S(18), S(12));
-                string c = shown.Count + (shown.Count == 1 ? " note" : " notes");
-                SizeF cs = g.MeasureString(c, fCount);
-                g.DrawString(c, fCount, soft, W - S(18) - cs.Width, S(22));
-            }
-
-            // search pill
-            var pill = new Rectangle(S(16), S(56), W - S(32), S(34));
-            using (var path = NoteForm.RoundRect(pill, S(11)))
-            using (var b = new SolidBrush(Color.FromArgb(22, 0, 0, 0)))
-                g.FillPath(b, path);
-            using (var p = new Pen(Soft, S(2) / 1.4f))
-            {
-                int cx = pill.X + S(16), cy = pill.Y + pill.Height / 2 - S(1);
-                g.DrawEllipse(p, cx - S(6), cy - S(6), S(11), S(11));
-                g.DrawLine(p, cx + S(3), cy + S(3), cx + S(7), cy + S(7));
-            }
-            using (var f = new Font("Segoe UI", 10.5f))
-            {
-                float tx = pill.X + S(32), ty = pill.Y + (pill.Height - f.GetHeight(g)) / 2;
-                if (query.Length == 0)
-                    using (var b = new SolidBrush(Soft)) g.DrawString("Search notes", f, b, tx, ty);
-                else
-                    using (var b = new SolidBrush(Ink)) g.DrawString(query, f, b, tx, ty);
-                if (caretOn)
-                {
-                    float w = query.Length == 0 ? 0 : g.MeasureString(query, f, PointF.Empty, StringFormat.GenericTypographic).Width;
-                    using (var p = new Pen(Color.FromArgb(0x0A, 0x84, 0xFF), S(2)))
-                        g.DrawLine(p, tx + w + S(3), pill.Y + S(8), tx + w + S(3), pill.Bottom - S(8));
-                }
-            }
-
-            // cards
-            Region old = g.Clip;
-            g.SetClip(new Rectangle(0, ListTop - S(4), W, H - ListTop - S(6)));
-            if (shown.Count == 0)
-            {
-                using (var f = new Font("Segoe UI", 10f))
-                using (var b = new SolidBrush(Soft))
-                using (var sf = new StringFormat { Alignment = StringAlignment.Center })
-                    g.DrawString(query.Length > 0 ? "No notes match \u201C" + query + "\u201D" : "No notes yet", f, b,
-                        new RectangleF(0, ListTop + S(30), W, S(40)), sf);
-            }
-            for (int i = 0; i < shown.Count; i++)
-            {
-                Rectangle r = CardRect(i);
-                if (r.Bottom < ListTop - S(10) || r.Top > H) continue;
-                // the cards float in one after another
-                float t = Math.Max(0, Math.Min(1, open * 1.6f - i * 0.12f));
-                float k = closing ? open : EaseOut(t);
-                r.Offset(0, (int)(S(18) * (1 - k)));
-                DrawCard(g, shown[i], r, i == selected, i == hover, (int)(255 * k));
-            }
-            g.Clip = old;
-        }
-
-        void DrawCard(Graphics g, NoteForm n, Rectangle r, bool sel, bool hov, int alpha)
-        {
-            if (n.IsDisposed || alpha <= 0) return;
-            Color fill = Palette.For(n.Data);
-            Color ink = n.DefaultText;
-            int rad = S(15);
-
-            using (var shadow = NoteForm.RoundRect(new Rectangle(r.X, r.Y + S(3), r.Width, r.Height), rad))
-            using (var b = new SolidBrush(Color.FromArgb(alpha * 22 / 255, 0, 0, 0)))
-                g.FillPath(b, shadow);
-
-            using (var path = NoteForm.RoundRect(r, rad))
-            {
-                using (var b = new SolidBrush(Color.FromArgb(alpha * 232 / 255, fill))) g.FillPath(b, path);
-                // glass shine on the top half
-                var top = new Rectangle(r.X, r.Y, r.Width, r.Height / 2 + 1);
-                using (var b = new LinearGradientBrush(top, Color.FromArgb(alpha * 70 / 255, 255, 255, 255), Color.FromArgb(0, 255, 255, 255), 90f))
-                    g.FillPath(b, path);
-                if (hov) using (var b = new SolidBrush(Color.FromArgb(alpha * 40 / 255, 255, 255, 255))) g.FillPath(b, path);
-                using (var p = new Pen(sel ? Color.FromArgb(alpha * 200 / 255, 0x0A, 0x84, 0xFF) : Color.FromArgb(alpha * 60 / 255, 255, 255, 255), sel ? S(2) : 1))
-                    g.DrawPath(p, path);
-            }
-
-            string[] lines = n.PlainText.Replace("\r", "").Split('\n')
-                .Select(l => l.Replace("\uFFFC", "").Trim()).Where(l => l.Length > 0).Take(3).ToArray();
-            string title = lines.Length > 0 ? lines[0] : "(empty note)";
-            string rest = string.Join("  \u00B7  ", lines.Skip(1).ToArray());
-
-            using (var sf = new StringFormat(StringFormatFlags.NoWrap) { Trimming = StringTrimming.EllipsisCharacter })
-            using (var fTitle = new Font("Segoe UI Semibold", 10.5f))
-            using (var fBody = new Font("Segoe UI", 9.5f))
-            using (var fMeta = new Font("Segoe UI", 8f))
-            using (var bInk = new SolidBrush(Color.FromArgb(alpha, ink)))
-            using (var bSoft = new SolidBrush(Color.FromArgb(alpha * 165 / 255, ink)))
-            {
-                string date = n.Data.Created.ToString("MMM d");
-                SizeF ds = g.MeasureString(date, fMeta);
-                int x = r.X + S(14), w = r.Width - S(28);
-                g.DrawString(date, fMeta, bSoft, r.Right - S(14) - ds.Width, r.Y + S(12));
-                g.DrawString(title, fTitle, bInk, new RectangleF(x, r.Y + S(10), w - ds.Width - S(8), S(22)), sf);
-                g.DrawString(rest.Length > 0 ? rest : " ", fBody, bSoft, new RectangleF(x, r.Y + S(33), w, S(20)), sf);
-
-                var tags = new List<string>();
-                if (n.Data.OnTop) tags.Add("on top");
-                if (n.IsMinimized) tags.Add("minimized");
-                if (n.Data.Collapsed) tags.Add("collapsed");
-                if (n.Data.Ink != null && n.Data.Ink.Count > 0) tags.Add("drawing");
-                if (tags.Count > 0)
-                    g.DrawString(string.Join("  \u00B7  ", tags.ToArray()), fMeta, bSoft, x, r.Bottom - S(21));
-            }
-        }
-
-        void Push(Bitmap bmp, Point at, byte alpha)
-        {
-            IntPtr screen = GetDC(IntPtr.Zero);
-            IntPtr mem = CreateCompatibleDC(screen);
-            IntPtr hbmp = bmp.GetHbitmap(Color.FromArgb(0));
-            IntPtr old = SelectObject(mem, hbmp);
-            try
-            {
-                var size = new SIZE(bmp.Width, bmp.Height);
-                var src = new POINT(0, 0);
-                var dst = new POINT(at.X, at.Y);
-                var blend = new BLENDFUNCTION { BlendOp = 0, BlendFlags = 0, SourceConstantAlpha = alpha, AlphaFormat = 1 };
-                UpdateLayeredWindow(Handle, screen, ref dst, ref size, mem, ref src, 0, ref blend, ULW_ALPHA);
-            }
-            finally
-            {
-                SelectObject(mem, old);
-                DeleteObject(hbmp);
-                DeleteDC(mem);
-                ReleaseDC(IntPtr.Zero, screen);
-            }
-        }
-
-        protected override void OnFormClosing(FormClosingEventArgs e)
-        {
-            if (e.CloseReason == CloseReason.UserClosing) { e.Cancel = true; CloseAnimated(); return; }
-            base.OnFormClosing(e);
+            var m = new ContextMenuStrip();
+            m.Items.Add("Hide Island (Tray > Show Island brings it back)", null, (s, e) => NoteManager.Instance.SetIsland(false));
+            m.Show(Cursor.Position);
         }
     }
 }

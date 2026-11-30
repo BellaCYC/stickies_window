@@ -37,9 +37,9 @@ Original by Bella (BellaCYC); big rebuild by Jayraj Nakum (jayraj0x0); later fea
 | Japanese color names, Pink/Blue fix | Done, tested |
 | Chinese input | **Fixed and tested** (typed 我 with Bopomofo). Cause: background work (autosave, code coloring, custom caret) touched the text box mid-composition. Now everything waits while `NoteText.Composing` is true. |
 | Font size from Settings reaching existing notes | Done, **not tested** |
-| Notes overview (glass) | Done, tested. Opens with `Ctrl+Shift+O`, `Alt+Shift+O`, tray menu, or holding the mouse at the top-middle screen edge. Rounded with a window region + anti-aliased edge. |
+| Notes overview = the island | Done, tested. StillLife-style: tiny dark tab flush to the top edge -> dark glance pill on hover -> small 96% glass plate (no blur, so corners stay round). Folds on mouse leave / Esc / x / click elsewhere. Right-click hides it; Tray > Show Island. |
 | Code block, Notion dark style | Done, tested (dark box tinted by the note color, rounded, One Dark colors) |
-| Screenshot to note with source | Capture + source detection work (URL was read from Chrome). Click-to-open on the picture was just fixed (click is now caught before the text box grabs the picture) and a hand cursor shows; **click-to-open needs a real-user test**. |
+| Screenshot to note with source | Capture + source detection work (URL was read from Chrome). Pictures are found through the text box's own object list (IRichEditOle). One click opens the link (after the double-click time), double-click edits it, hand cursor on hover. **Needs a real-user test.** |
 | Pen / highlighter (Ctrl+Shift+P) | Done, tested |
 | Image links (Ctrl+K) | Done, tested only through the screenshot path |
 
@@ -47,7 +47,7 @@ Original by Bella (BellaCYC); big rebuild by Jayraj Nakum (jayraj0x0); later fea
 
 - **Code blocks are detected by a dark background color** (`IsCodeBackRef`: luminance < 0.06). Don't use a near-black highlight.
 - Image links are stored two ways: a fingerprint of the picture data (`StoreData.ImageLinks`) and a per-note backup by picture order (`NoteData.ImageUrls`).
-- The overview's glass uses an undocumented Windows call (`SetWindowCompositionAttribute`, acrylic). On very old Windows 10 it falls back to plain translucency.
+- The island is a layered window drawn by hand (`UpdateLayeredWindow`), polled every 15 ms for the cursor. Acrylic blur is switched off on purpose: it ignores the rounded shape.
 - Remote-control testing tools send phantom mouse drags while the screenshot overlay is open; test the screenshot drag by hand.
 - Global shortcuts: Alt+Shift+T new note, Alt+` settings, Alt+Shift+F bring to front, Alt+Shift+O overview, Alt+Shift+S screenshot. Only the first three can be changed in Settings.
 - When editing files, keep non-ASCII characters out of the `.cs` files (use `\uXXXX` escapes) — the Windows compiler may read files with the system code page.

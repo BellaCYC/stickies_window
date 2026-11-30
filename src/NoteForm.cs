@@ -814,6 +814,25 @@ namespace Stickies_Window
         }
 
         bool overLink;
+        string pendingUrl;
+        readonly System.Windows.Forms.Timer clickTimer = MakeClickTimer();
+
+        static System.Windows.Forms.Timer MakeClickTimer() { return new System.Windows.Forms.Timer(); }
+
+        protected override void OnHandleCreated(EventArgs e)
+        {
+            base.OnHandleCreated(e);
+            clickTimer.Tick -= OpenPending;
+            clickTimer.Tick += OpenPending;
+        }
+
+        void OpenPending(object sender, EventArgs e)
+        {
+            clickTimer.Stop();
+            string u = pendingUrl;
+            pendingUrl = null;
+            if (u != null) try { System.Diagnostics.Process.Start(u); } catch { }
+        }
 
         // True while a Chinese (or other IME) word is being composed. Nothing else may touch the text box
         // then (saving, coloring, the custom cursor), or the input method drops the letters typed so far.
@@ -824,12 +843,27 @@ namespace Stickies_Window
             if (m.Msg == 0x10D) Composing = true;            // WM_IME_STARTCOMPOSITION
             else if (m.Msg == 0x10E) Composing = false;      // WM_IME_ENDCOMPOSITION
             if (Composing && m.Msg >= 0x100 && m.Msg <= 0x291) { base.WndProc(ref m); return; }
-            // a click on a linked picture opens the link (before the text box grabs the picture to resize it)
-            if (m.Msg == 0x201 && Note != null && ModifierKeys == Keys.None)
+            // pictures: one click opens the picture's link, a double-click edits the link
+            // (both are caught before the text box grabs the picture to resize it)
+            if ((m.Msg == 0x201 || m.Msg == 0x203) && Note != null && ModifierKeys == Keys.None)
             {
                 long lp = (long)m.LParam;
                 var p = new Point((short)(lp & 0xFFFF), (short)((lp >> 16) & 0xFFFF));
-                if (Note.TryOpenImageLinkAt(p)) return;
+                int img = Note.ImageUnder(p);
+                if (img >= 0)
+                {
+                    if (m.Msg == 0x203) { pendingUrl = null; clickTimer.Stop(); Note.EditImageLinkAt(img); return; }
+                    string url = Note.LinkOfImage(img);
+                    if (url != null)
+                    {
+                        // wait one double-click time: if a second click comes, it is an edit, not an open
+                        pendingUrl = url;
+                        clickTimer.Interval = Math.Max(150, SystemInformation.DoubleClickTime);
+                        clickTimer.Stop();
+                        clickTimer.Start();
+                        return;
+                    }
+                }
             }
             // the hand cursor over a linked picture
             if (m.Msg == 0x20 && overLink) { Cursor.Current = Cursors.Hand; m.Result = (IntPtr)1; return; }

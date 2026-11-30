@@ -106,19 +106,69 @@ namespace Stickies_Window
             NoteManager.Instance.QueueSave();
         }
 
+        // ---------- where the pictures are (asked from the text box itself) ----------
+        [StructLayout(LayoutKind.Sequential)]
+        struct REOBJECT
+        {
+            public int cbStruct, cp;
+            public Guid clsid;
+            public IntPtr poleobj, pstg, polesite;
+            public int cx, cy;
+            public uint dvaspect, dwFlags, dwUser;
+        }
+
+        [ComImport, Guid("00020D00-0000-0000-C000-000000000046"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
+        interface IRichEditOle
+        {
+            [PreserveSig] int GetClientSite(out IntPtr site);
+            [PreserveSig] int GetObjectCount();
+            [PreserveSig] int GetLinkCount();
+            [PreserveSig] int GetObject(int iob, ref REOBJECT obj, uint flags);
+        }
+
+        IRichEditOle reOle;
+
+        // Character positions of every picture in the note, in order
+        List<int> ImagePositions()
+        {
+            var l = new List<int>();
+            try
+            {
+                if (reOle == null)
+                {
+                    IntPtr p;
+                    SendMessage(text.Handle, EM_GETOLEINTERFACE, IntPtr.Zero, out p);
+                    if (p == IntPtr.Zero) return l;
+                    reOle = (IRichEditOle)Marshal.GetObjectForIUnknown(p);
+                    Marshal.Release(p);
+                }
+                int n = reOle.GetObjectCount();
+                for (int i = 0; i < n; i++)
+                {
+                    var o = new REOBJECT();
+                    o.cbStruct = Marshal.SizeOf(typeof(REOBJECT));
+                    if (reOle.GetObject(i, ref o, 0) == 0) l.Add(o.cp);
+                }
+            }
+            catch { }
+            l.Sort();
+            return l;
+        }
+
         // ---------- clicking a linked image ----------
-        // Which picture (if any) is under the mouse: its character index, or -1. Cheap: no selection is moved.
+        // Which picture (if any) is under the mouse: its character index, or -1. Nothing is selected or moved.
         public int ImageUnder(Point p)
         {
             try
             {
                 int n = text.TextLength;
                 if (n == 0) return -1;
-                string t = text.Text;
+                List<int> pics = ImagePositions();
+                if (pics.Count == 0) return -1;
                 int idx = text.GetCharIndexFromPosition(p);
                 foreach (int c in new[] { idx, idx - 1 })
                 {
-                    if (c < 0 || c >= t.Length || t[c] != '\uFFFC') continue;
+                    if (c < 0 || c >= n || !pics.Contains(c)) continue;
                     Point a = text.GetPositionFromCharIndex(c);
                     Point b = text.GetPositionFromCharIndex(Math.Min(c + 1, n));
                     bool insideX = p.X >= a.X - 2 && (b.Y != a.Y || p.X <= b.X + 2);
@@ -132,10 +182,18 @@ namespace Stickies_Window
         // Which picture of this note it is (0 = the first one)
         int ImageOrdinal(int idx)
         {
-            string t = text.Text;
             int k = 0;
-            for (int i = 0; i < idx && i < t.Length; i++) if (t[i] == '\uFFFC') k++;
+            foreach (int c in ImagePositions()) if (c < idx) k++;
             return k;
+        }
+
+        // Double-click on a picture: add or change its link
+        public void EditImageLinkAt(int idx)
+        {
+            if (idx < 0) return;
+            text.Select(idx, 1);
+            hoverIdx = -1;
+            EditImageLink();
         }
 
         string OrdinalLink(int ordinal)
@@ -211,13 +269,13 @@ namespace Stickies_Window
 
             if (hash == null)
             {
-                MessageBox.Show(this, "Click an image first, then press Ctrl+K to give it a link.",
+                MessageBox.Show(this, "Double-click an image (or click it and press Ctrl+K) to give it a link.",
                     "Image link", MessageBoxButtons.OK, MessageBoxIcon.Information);
                 return;
             }
 
             int imgIdx = ss;
-            for (int i = ss; i < ss + Math.Max(sl, 1) && i < text.TextLength; i++) if (text.Text[i] == '\uFFFC') { imgIdx = i; break; }
+            foreach (int c in ImagePositions()) if (c >= ss && c < ss + Math.Max(sl, 1)) { imgIdx = c; break; }
             ImageLink cur = FindLink(hash);
             string start = cur != null ? cur.Url : (OrdinalLink(ImageOrdinal(imgIdx)) ?? "");
             if (start.Length == 0)
