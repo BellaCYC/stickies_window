@@ -58,6 +58,8 @@ namespace Stickies_Window
         static readonly Color Ink = Color.FromArgb(0x1C, 0x1C, 0x1E);
         static readonly Color Soft = Color.FromArgb(0x6E, 0x6E, 0x73);
 
+        public static bool IsOpen { get { return current != null && !current.IsDisposed && current.Visible && !current.closing; } }
+
         public static void ShowOverview()
         {
             if (current == null || current.IsDisposed) current = new OverviewForm();
@@ -125,7 +127,7 @@ namespace Stickies_Window
 
         void ApplyShape()
         {
-            try { SetWindowRgn(Handle, CreateRoundRectRgn(0, 0, W + 1, H + 1, R * 2, R * 2), true); } catch { }
+            try { SetWindowRgn(Handle, CreateRoundRectRgn(0, 0, W + 1, H + 1, R * 2 + 4, R * 2 + 4), true); } catch { }
             try
             {
                 // acrylic: blurs and tints with what is behind the panel (Windows 10 1803 and later)
@@ -299,13 +301,13 @@ namespace Stickies_Window
 
         void DrawPanel(Graphics g)
         {
-            var all = new Rectangle(0, 0, W - 1, H - 1);
+            var all = new Rectangle(1, 1, W - 3, H - 3);
             // frosted glass: a light veil over the blurred background, brighter at the top
             using (var path = NoteForm.RoundRect(all, R))
             {
                 using (var b = new LinearGradientBrush(all, Color.FromArgb(95, 255, 255, 255), Color.FromArgb(55, 246, 244, 240), 90f))
                     g.FillPath(b, path);
-                using (var p = new Pen(Color.FromArgb(150, 255, 255, 255), 1f)) g.DrawPath(p, path);
+                using (var p = new Pen(Color.FromArgb(170, 255, 255, 255), 1.2f)) g.DrawPath(p, path);
             }
 
             // header

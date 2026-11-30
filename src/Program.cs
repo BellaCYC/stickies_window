@@ -124,6 +124,27 @@ namespace Stickies_Window
         readonly List<NoteForm> notes = new List<NoteForm>();
         readonly NotifyIcon tray;
         readonly System.Windows.Forms.Timer saveTimer;
+        readonly System.Windows.Forms.Timer edgeTimer = new System.Windows.Forms.Timer();
+        int edgeSince = -1;
+
+        void CheckTopEdge()
+        {
+            try
+            {
+                Point p = Cursor.Position;
+                Rectangle sb = Screen.FromPoint(p).Bounds;
+                bool atEdge = p.Y <= sb.Top + 1 && Math.Abs(p.X - (sb.Left + sb.Width / 2)) < sb.Width / 8
+                              && Control.MouseButtons == MouseButtons.None;
+                if (!atEdge) { edgeSince = -1; return; }
+                if (edgeSince < 0) { edgeSince = Environment.TickCount; return; }
+                if (Environment.TickCount - edgeSince > 350)
+                {
+                    edgeSince = int.MaxValue / 2;            // once per visit to the edge
+                    if (!OverviewForm.IsOpen) OverviewForm.ShowOverview();
+                }
+            }
+            catch { }
+        }
         readonly Control uiThread = new Control();
         readonly System.Threading.EventWaitHandle showEvent;
         HotkeyWindow hotkey;
@@ -155,7 +176,12 @@ namespace Stickies_Window
 
             saveTimer = new System.Windows.Forms.Timer();
             saveTimer.Interval = 800;
-            saveTimer.Tick += (s, e) => { saveTimer.Stop(); SaveAll(); };
+            saveTimer.Tick += (s, e) =>
+            {
+                saveTimer.Stop();
+                foreach (var n in notes) if (n.Composing) { QueueSave(); return; }   // wait until the Chinese word is done
+                SaveAll();
+            };
 
             var menu = new ContextMenuStrip();
             trayNewNote = new ToolStripMenuItem("New Note", null, (s, e) => NewNote());
@@ -212,6 +238,11 @@ namespace Stickies_Window
             hotkey = new HotkeyWindow();
             hotkey.Pressed += OnHotkey;
             ApplyHotkeys(true);
+
+            // Push the mouse to the top-middle edge of the screen and hold it there: the Notes Overview drops down
+            edgeTimer.Interval = 100;
+            edgeTimer.Tick += (s, e) => CheckTopEdge();
+            edgeTimer.Start();
 
             // Save everything when Windows shuts down or you sign out
             Microsoft.Win32.SystemEvents.SessionEnding += (s, e) => SaveAll();

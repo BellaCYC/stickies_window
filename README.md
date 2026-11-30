@@ -67,7 +67,7 @@ All of these can be changed in Settings > Formatting. Press a shortcut again to 
 
 ## Notes overview
 
-`Ctrl+Shift+O` in a note, `Alt+Shift+O` from anywhere, or the tray menu. An iOS-style frosted glass panel slides down from the top of the screen; the glass blurs and tints with whatever is behind it. Every note is a card in its own color, newest first, and the cards float in one after another.
+Push the mouse to the **top middle edge of the screen** and hold it there for a moment (like a Dynamic Island), or press `Ctrl+Shift+O` in a note, `Alt+Shift+O` from anywhere, or use the tray menu. An iOS-style rounded frosted glass panel slides down from the top of the screen; the glass blurs and tints with whatever is behind it. Every note is a card in its own color, newest first, and the cards float in one after another.
 
 - Just type to search every note (Chinese too), `Up` / `Down` to move, `Enter` or a click to open the note, `Esc` to clear the search or close. Clicking anywhere else closes it.
 
@@ -94,14 +94,14 @@ All of these can be changed in Settings > Formatting. Press a shortcut again to 
 ## Code blocks
 
 - Type ```` ``` ```` at the start of a line and press `Enter` or `Space`: a code block starts, labeled `auto`, and it guesses the language from what you type.
-- It looks like HackMD / GitHub: a light rounded box with a thin border and padding, the language in small gray letters at the top right, and GitHub-style syntax colors.
+- It looks like Notion's dark code block: a dark rounded box tinted by the note's color (so it feels see-through), a soft border, the language in small gray letters at the top right, and One Dark syntax colors.
 - Type ```` ```python ```` (or `js`, `ts`, `java`, `c#`, `cpp`, `html`, `css`, `sql`, `bash`, `json`) to choose the language. Type a different language on the label line any time to change it.
 - Inside a block, `Enter` keeps the indent. To leave the block, type ```` ``` ```` on its own line and press `Enter`, or press `Enter` on two empty lines.
 - Colors appear a moment after you stop typing. Starting or leaving a block is a single `Ctrl+Z`.
 
 ## Typing languages
 
-Chinese and other input methods (IME) work in notes. English letters and spaces stay in the note's own font while the Chinese input method is on, so the text doesn't jump to another font and size halfway through a line. To lock notes to English, use Settings > Text > "English only".
+Chinese and other input methods (IME) work in notes. To lock notes to English, use Settings > Text > "English only".
 
 ## Changing the font or size
 
@@ -109,7 +109,7 @@ Change the default font or size in Settings > Text and every note follows: the m
 
 ## Screenshot to a note
 
-`Alt+Shift+S` from anywhere (or the tray menu), like the Samsung screenshot: the screen freezes, drag over what you want (`Enter` takes the whole screen, `Esc` cancels). A new note opens with the picture and where it came from: the window title and app, and for Chrome, Edge, Brave or Firefox the web address. Clicking the picture opens that page again (or the app). The screenshot is also copied to the clipboard.
+`Alt+Shift+S` from anywhere (or the tray menu), like the Samsung screenshot: the screen freezes, drag over what you want (`Enter` takes the whole screen, `Esc` cancels). A new note opens with the picture and where it came from: the window title and app, and for Chrome, Edge, Brave or Firefox the web address. Point at the picture and the cursor becomes a hand; click it to open that page again (or the app). The screenshot is also copied to the clipboard.
 
 ## Look
 

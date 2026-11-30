@@ -23,11 +23,13 @@ namespace Stickies_Window
         public int HighlightBase;        // ARGB of the highlight color last applied to this note (0 = unknown)
 
         public List<InkStroke> Ink = new List<InkStroke>();   // pen and highlighter drawings on the note
+        public List<string> ImageUrls = new List<string>();   // backup of image links in this note: "n<TAB>url" (n = which picture)
 
         public NoteData Clone()
         {
             var c = (NoteData)MemberwiseClone();
             c.Ink = new List<InkStroke>(Ink);
+            c.ImageUrls = new List<string>(ImageUrls ?? new List<string>());
             return c;
         }
     }

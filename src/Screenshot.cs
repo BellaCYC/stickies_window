@@ -228,7 +228,8 @@ namespace Stickies_Window
                 if (sel.Width < 2 || sel.Height < 2) { shot.Dispose(); return; }
                 Bitmap part = shot.Clone(sel, shot.PixelFormat);
                 shot.Dispose();
-                if (!finder.Join(2500) || src == null) src = new SourceInfo();
+                if (!finder.Join(8000) || src == null) src = new SourceInfo();   // a browser's address can take a few seconds to read
+                Log.Write("screenshot source: " + src.App + " | " + src.Title + " | " + (src.Url ?? "-"));
 
                 // keep a copy on the clipboard too, like a normal screenshot
                 try { Clipboard.SetImage(part); } catch { }
@@ -279,7 +280,7 @@ namespace Stickies_Window
                     for (int i = 0; i < Math.Min(3, text.TextLength); i++)
                     {
                         string hsh = ImageHashRaw(i);
-                        if (hsh != null) { SetLink(hsh, link); break; }
+                        if (hsh != null) { SetLink(hsh, link); SetOrdinalLink(i, link); break; }
                     }
                 }
                 catch { }

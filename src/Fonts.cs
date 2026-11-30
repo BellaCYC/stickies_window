@@ -28,7 +28,6 @@ namespace Stickies_Window
                 var sizes = new int[n];
                 var skip = new bool[n];
                 var count = new Dictionary<int, int>();
-                int codeW = ColorTranslator.ToWin32(CodeBack);
 
                 for (int i = 0; i < n; i++)
                 {
@@ -36,7 +35,7 @@ namespace Stickies_Window
                     CHARFORMAT2 cf = GetCf(text);
                     faces[i] = (cf.dwMask & CFM_FACE) != 0 ? cf.szFaceName : null;
                     sizes[i] = (cf.dwMask & CFM_SIZE) != 0 ? cf.yHeight : 0;
-                    bool code = (cf.dwMask & CFM_BACKCOLOR) != 0 && (cf.dwEffects & CFE_AUTOBACKCOLOR) == 0 && cf.crBackColor == codeW;
+                    bool code = (cf.dwMask & CFM_BACKCOLOR) != 0 && (cf.dwEffects & CFE_AUTOBACKCOLOR) == 0 && IsCodeBackRef(cf.crBackColor);
                     skip[i] = code || (cf.dwMask & CFM_SIZE) == 0 || t[i] == '\uFFFC';
                     if (!skip[i] && !char.IsWhiteSpace(t[i]) && sizes[i] > 0)
                     {

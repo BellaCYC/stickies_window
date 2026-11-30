@@ -470,16 +470,11 @@ namespace Stickies_Window
         public void FocusText() { if (!Data.Collapsed) text.Focus(); }
 
         // Chinese and other input methods work in notes (unless "English only" is on in Settings > Text).
-        // Dual-font mode keeps English letters and spaces in the note's own font while the Chinese
-        // input method is on, so the text doesn't jump to another font (and size) halfway through a line.
-        const int EM_SETLANGOPTIONS = 0x478, EM_GETLANGOPTIONS = 0x479, IMF_DUALFONT = 0x80;
-
+        // The text box's own language settings are left alone: its automatic font switching is what makes
+        // Chinese characters (and the Bopomofo letters while typing) show up at all.
         void ApplyIme()
         {
             text.ImeMode = NoteManager.Instance.Data.EnglishOnly ? ImeMode.Disable : ImeMode.NoControl;
-            if (!text.IsHandleCreated) return;
-            int opt = (int)SendMessage(text.Handle, EM_GETLANGOPTIONS, IntPtr.Zero, IntPtr.Zero);
-            SendMessage(text.Handle, EM_SETLANGOPTIONS, IntPtr.Zero, (IntPtr)(opt | IMF_DUALFONT));
         }
 
         void ApplyColor()
@@ -602,6 +597,8 @@ namespace Stickies_Window
             Data.Width = isFull ? restoreBounds.Width : b.Width;
             Data.Height = isFull ? restoreBounds.Height : (Data.Collapsed ? expandedHeight : b.Height);
         }
+
+        public bool Composing { get { return text.Composing; } }
 
         public void SaveContent()
         {
@@ -816,11 +813,29 @@ namespace Stickies_Window
             }
         }
 
+        bool overLink;
+
+        // True while a Chinese (or other IME) word is being composed. Nothing else may touch the text box
+        // then (saving, coloring, the custom cursor), or the input method drops the letters typed so far.
+        public bool Composing;
+
         protected override void WndProc(ref Message m)
         {
+            if (m.Msg == 0x10D) Composing = true;            // WM_IME_STARTCOMPOSITION
+            else if (m.Msg == 0x10E) Composing = false;      // WM_IME_ENDCOMPOSITION
+            if (Composing && m.Msg >= 0x100 && m.Msg <= 0x291) { base.WndProc(ref m); return; }
+            // a click on a linked picture opens the link (before the text box grabs the picture to resize it)
+            if (m.Msg == 0x201 && Note != null && ModifierKeys == Keys.None)
+            {
+                long lp = (long)m.LParam;
+                var p = new Point((short)(lp & 0xFFFF), (short)((lp >> 16) & 0xFFFF));
+                if (Note.TryOpenImageLinkAt(p)) return;
+            }
+            // the hand cursor over a linked picture
+            if (m.Msg == 0x20 && overLink) { Cursor.Current = Cursors.Hand; m.Result = (IntPtr)1; return; }
             base.WndProc(ref m);
             if (m.Msg == WM_PAINT && Note != null) Note.PaintCodeBoxes();   // the code block boxes
-            if (!MacCaret) return;
+            if (!MacCaret || Composing) return;
             if (m.Msg == WM_PAINT) DrawCaret();
             if (Focused) DestroyCaret();       // hide the thin system caret, ours replaces it
         }
@@ -858,13 +873,11 @@ namespace Stickies_Window
                 Note.TryToggleTaskAt(e.Location);
         }
 
-        // A plain click on a linked image opens its link
-        protected override void OnMouseUp(MouseEventArgs e)
+        protected override void OnMouseMove(MouseEventArgs e)
         {
-            base.OnMouseUp(e);
-            if (e.Button == MouseButtons.Left && Note != null && ModifierKeys == Keys.None
-                && Math.Abs(e.X - downAt.X) < 4 && Math.Abs(e.Y - downAt.Y) < 4)
-                Note.TryOpenImageLinkAt(e.Location);
+            base.OnMouseMove(e);
+            bool now = Note != null && e.Button == MouseButtons.None && Note.HasLinkAt(e.Location);
+            if (now != overLink) { overLink = now; Cursor.Current = now ? Cursors.Hand : Cursors.IBeam; }
         }
     }
 

@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using System.Drawing;
 using System.Runtime.InteropServices;
 using System.Security.Cryptography;
@@ -106,31 +107,89 @@ namespace Stickies_Window
         }
 
         // ---------- clicking a linked image ----------
-        // Called on a plain left click. Opens the link of the picture under the mouse, if it has one.
-        public bool TryOpenImageLinkAt(Point p)
+        // Which picture (if any) is under the mouse: its character index, or -1. Cheap: no selection is moved.
+        public int ImageUnder(Point p)
         {
-            if (text.TextLength == 0 || NoteManager.Instance.Data.ImageLinks.Count == 0) return false;
-            string url = null;
-            int ss, sl;
-            Point view = SaveView(out ss, out sl);
             try
             {
+                int n = text.TextLength;
+                if (n == 0) return -1;
+                string t = text.Text;
                 int idx = text.GetCharIndexFromPosition(p);
                 foreach (int c in new[] { idx, idx - 1 })
                 {
-                    if (!IsImageRaw(c)) continue;
+                    if (c < 0 || c >= t.Length || t[c] != '\uFFFC') continue;
                     Point a = text.GetPositionFromCharIndex(c);
-                    Point b = text.GetPositionFromCharIndex(Math.Min(c + 1, text.TextLength));
-                    bool insideX = p.X >= a.X && (b.Y != a.Y || p.X <= b.X);
-                    if (!insideX || p.Y < a.Y) continue;
-                    ImageLink l = FindLink(HashPicture(text.SelectedRtf));
-                    if (l != null) url = l.Url;
-                    break;
+                    Point b = text.GetPositionFromCharIndex(Math.Min(c + 1, n));
+                    bool insideX = p.X >= a.X - 2 && (b.Y != a.Y || p.X <= b.X + 2);
+                    if (insideX && p.Y >= a.Y - 2) return c;
                 }
             }
             catch { }
-            finally { RestoreView(view, ss, sl); }
+            return -1;
+        }
 
+        // Which picture of this note it is (0 = the first one)
+        int ImageOrdinal(int idx)
+        {
+            string t = text.Text;
+            int k = 0;
+            for (int i = 0; i < idx && i < t.Length; i++) if (t[i] == '\uFFFC') k++;
+            return k;
+        }
+
+        string OrdinalLink(int ordinal)
+        {
+            if (Data.ImageUrls == null) return null;
+            string key = ordinal.ToString() + "\t";
+            foreach (string s in Data.ImageUrls) if (s.StartsWith(key)) return s.Substring(key.Length);
+            return null;
+        }
+
+        void SetOrdinalLink(int idx, string url)
+        {
+            if (Data.ImageUrls == null) Data.ImageUrls = new List<string>();
+            string key = ImageOrdinal(idx).ToString() + "\t";
+            Data.ImageUrls.RemoveAll(s => s.StartsWith(key));
+            if (!string.IsNullOrEmpty(url)) Data.ImageUrls.Add(key + url);
+            NoteManager.Instance.QueueSave();
+        }
+
+        // The link of the picture at idx: by the picture's fingerprint, else by its place in this note
+        public string LinkOfImage(int idx)
+        {
+            if (idx < 0) return null;
+            string url = null;
+            if (NoteManager.Instance.Data.ImageLinks.Count > 0)
+            {
+                int ss, sl;
+                Point view = SaveView(out ss, out sl);
+                try { ImageLink l = FindLink(ImageHashRaw(idx)); if (l != null) url = l.Url; }
+                catch { }
+                finally { RestoreView(view, ss, sl); }
+            }
+            return url ?? OrdinalLink(ImageOrdinal(idx));
+        }
+
+        // True if the mouse is over a picture that has a link (for the hand cursor)
+        public bool HasLinkAt(Point p)
+        {
+            if (NoteManager.Instance.Data.ImageLinks.Count == 0 && (Data.ImageUrls == null || Data.ImageUrls.Count == 0)) return false;
+            int idx = ImageUnder(p);
+            if (idx < 0) return false;
+            if (idx == hoverIdx && text.TextLength == hoverLen) return hoverHas;
+            hoverIdx = idx; hoverLen = text.TextLength;
+            hoverHas = LinkOfImage(idx) != null;
+            return hoverHas;
+        }
+        int hoverIdx = -1, hoverLen = -1;
+        bool hoverHas;
+
+        // Called before the text box sees a left click: a click on a linked picture opens the link
+        public bool TryOpenImageLinkAt(Point p)
+        {
+            int idx = ImageUnder(p);
+            string url = LinkOfImage(idx);
             if (url == null) return false;
             OpenLink(url);
             return true;
@@ -157,8 +216,10 @@ namespace Stickies_Window
                 return;
             }
 
+            int imgIdx = ss;
+            for (int i = ss; i < ss + Math.Max(sl, 1) && i < text.TextLength; i++) if (text.Text[i] == '\uFFFC') { imgIdx = i; break; }
             ImageLink cur = FindLink(hash);
-            string start = cur != null ? cur.Url : "";
+            string start = cur != null ? cur.Url : (OrdinalLink(ImageOrdinal(imgIdx)) ?? "");
             if (start.Length == 0)
             {
                 try
@@ -175,6 +236,8 @@ namespace Stickies_Window
             url = url.Trim();
             if (url.Length > 0 && !Regex.IsMatch(url, @"^[a-zA-Z][a-zA-Z0-9+.-]*:")) url = "https://" + url;
             SetLink(hash, url);
+            SetOrdinalLink(imgIdx, url);
+            hoverIdx = -1;
         }
 
         static bool LooksLikeUrl(string s)
@@ -208,7 +271,7 @@ namespace Stickies_Window
                 for (int i = from; i < to; i++)
                 {
                     string h = ImageHashRaw(i);
-                    if (h != null && FindLink(h) == null) SetLink(h, source);
+                    if (h != null && FindLink(h) == null) { SetLink(h, source); SetOrdinalLink(i, source); }
                 }
             }
             catch { }

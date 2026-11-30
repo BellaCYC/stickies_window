@@ -14,21 +14,39 @@ namespace Stickies_Window
     //   ```python  then Enter (or Space)    -> a code block in that language
     // Inside a block: Enter keeps the indent. Leave it with ``` + Enter on its own line, or Enter on two empty lines.
     // The first line of a block is its label: type a language there any time to change it.
-    // A block looks like HackMD / GitHub: a light rounded box with a thin border and padding, the language in
-    // small gray letters at its top right, Consolas text and GitHub-light syntax colors.
+    // A block looks like Notion's dark code block: a dark rounded box that lets a little of the note's own
+    // color show through (so it feels see-through), a soft border, the language in small gray letters at its
+    // top right, Consolas text and One Dark syntax colors.
     partial class NoteForm
     {
-        static readonly Color CodeBack = Color.FromArgb(0xF6, 0xF8, 0xFA);
-        static readonly Color CodeBorder = Color.FromArgb(0xD0, 0xD7, 0xDE);
-        static readonly Color CodeText = Color.FromArgb(0x24, 0x29, 0x2F);
-        static readonly Color CodeLabel = Color.FromArgb(0x8C, 0x95, 0x9F);
-        static readonly Color CKeyword = Color.FromArgb(0xCF, 0x22, 0x2E);
-        static readonly Color CString = Color.FromArgb(0x0A, 0x30, 0x69);
-        static readonly Color CComment = Color.FromArgb(0x6E, 0x77, 0x81);
-        static readonly Color CNumber = Color.FromArgb(0x05, 0x50, 0xAE);
-        static readonly Color CFunction = Color.FromArgb(0x82, 0x50, 0xDF);
-        static readonly Color CType = Color.FromArgb(0x95, 0x38, 0x00);
-        static readonly Color CProperty = Color.FromArgb(0x05, 0x50, 0xAE);
+        // dark, tinted by the note color
+        Color CodeBack
+        {
+            get
+            {
+                Color n = Palette.For(Data), d = Color.FromArgb(0x1C, 0x1D, 0x21);
+                const double k = 0.86;
+                return Color.FromArgb((int)(n.R + (d.R - n.R) * k), (int)(n.G + (d.G - n.G) * k), (int)(n.B + (d.B - n.B) * k));
+            }
+        }
+        Color CodeBorder { get { Color b = CodeBack; return Color.FromArgb(Math.Min(255, b.R + 34), Math.Min(255, b.G + 34), Math.Min(255, b.B + 34)); } }
+
+        // any dark background marks a code block (highlights are always light colors)
+        static bool IsCodeBackRef(int colorref)
+        {
+            Color c = ColorTranslator.FromWin32(colorref);
+            return Palette.Luminance(c) < 0.06;
+        }
+
+        static readonly Color CodeText = Color.FromArgb(0xE3, 0xE5, 0xE8);
+        static readonly Color CodeLabel = Color.FromArgb(0x9A, 0x9E, 0xA6);
+        static readonly Color CKeyword = Color.FromArgb(0xC6, 0x78, 0xDD);
+        static readonly Color CString = Color.FromArgb(0x98, 0xC3, 0x79);
+        static readonly Color CComment = Color.FromArgb(0x7F, 0x84, 0x8E);
+        static readonly Color CNumber = Color.FromArgb(0xD1, 0x9A, 0x66);
+        static readonly Color CFunction = Color.FromArgb(0x61, 0xAF, 0xEF);
+        static readonly Color CType = Color.FromArgb(0xE5, 0xC0, 0x7B);
+        static readonly Color CProperty = Color.FromArgb(0xE0, 0x6C, 0x75);
         const string CodeFont = "Consolas", LabelFont = "Segoe UI";
         static int CodePad { get { return S(12); } }      // space between the box edge and the code
 
@@ -127,7 +145,7 @@ namespace Stickies_Window
 
         void NoteMayHaveCode(string rtf)
         {
-            if (rtf != null && rtf.Contains("\\red246\\green248\\blue250")) mayHaveCode = true;
+            if (rtf != null && rtf.Contains("Consolas")) mayHaveCode = true;
         }
 
         // ---------- is this line inside a code block? ----------
@@ -137,7 +155,7 @@ namespace Stickies_Window
             if (lineStart < n) text.Select(lineStart, 1); else text.Select(n, 0);
             CHARFORMAT2 cf = GetCf(text);
             return (cf.dwMask & CFM_BACKCOLOR) != 0 && (cf.dwEffects & CFE_AUTOBACKCOLOR) == 0
-                   && cf.crBackColor == ColorTranslator.ToWin32(CodeBack);
+                   && IsCodeBackRef(cf.crBackColor);
         }
 
         bool IsCodeLineKeepView(int lineStart)
@@ -314,11 +332,18 @@ namespace Stickies_Window
         void ScheduleCode()
         {
             if (codeBusy) return;
+            if (text.Composing) return;                 // never while a Chinese word is being typed
             if (codeTimer == null)
             {
                 codeTimer = new Timer();
                 codeTimer.Interval = 350;
-                codeTimer.Tick += (s, e) => { codeTimer.Stop(); HighlightBlockAtCaret(); RefreshCodeBoxes(); };
+                codeTimer.Tick += (s, e) =>
+                {
+                    codeTimer.Stop();
+                    if (text.Composing) { codeTimer.Start(); return; }
+                    HighlightBlockAtCaret();
+                    RefreshCodeBoxes();
+                };
             }
             codeTimer.Stop();
             codeTimer.Start();
@@ -329,7 +354,7 @@ namespace Stickies_Window
         {
             CHARFORMAT2 cf = GetCf(text);
             return (cf.dwMask & CFM_BACKCOLOR) != 0 && (cf.dwEffects & CFE_AUTOBACKCOLOR) == 0
-                   && cf.crBackColor == ColorTranslator.ToWin32(CodeBack);
+                   && IsCodeBackRef(cf.crBackColor);
         }
 
         void HighlightBlockAtCaret()
