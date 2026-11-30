@@ -69,6 +69,9 @@ namespace Stickies_Window
             d[Ctl | Keys.Alt | Sh | Keys.C] = "Custom note color";
             d[Ctl | Sh | Keys.M] = "Minimize note";
             d[Ctl | Keys.Alt | Keys.T] = "Translucent";
+            d[Ctl | Sh | Keys.O] = "Notes overview";
+            d[Ctl | Sh | Keys.P] = "Pen / highlighter";
+            d[Ctl | Keys.K] = "Image link";
             return d;
         }
 

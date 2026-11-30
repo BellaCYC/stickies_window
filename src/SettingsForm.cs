@@ -17,7 +17,7 @@ namespace Stickies_Window
         bool hotkeyOn;
         int setKeys, frontKeys;
         bool setOn, frontOn;
-        bool rounded, titleIcons, taskStrike, snapNotes, macCaret, startup;
+        bool rounded, titleIcons, taskStrike, snapNotes, macCaret, startup, allowIme;
         readonly Dictionary<string, Keys> binds = new Dictionary<string, Keys>();
         readonly Dictionary<string, HotkeyBox> bindBoxes = new Dictionary<string, HotkeyBox>();
         string pendingFolder;
@@ -46,7 +46,7 @@ namespace Stickies_Window
         readonly CheckBox chkSet = new CheckBox(), chkFront = new CheckBox();
         readonly HotkeyBox setBox = new HotkeyBox(), frontBox = new HotkeyBox();
         readonly RadioButton rbSharp = new RadioButton(), rbRound = new RadioButton();
-        readonly CheckBox chkIcons = new CheckBox(), chkTaskStrike = new CheckBox(), chkSnap = new CheckBox(), chkCaret = new CheckBox(), chkStartup = new CheckBox();
+        readonly CheckBox chkIcons = new CheckBox(), chkTaskStrike = new CheckBox(), chkSnap = new CheckBox(), chkCaret = new CheckBox(), chkStartup = new CheckBox(), chkIme = new CheckBox();
         readonly Label lblFolder = new Label();
         bool loading;
 
@@ -73,6 +73,7 @@ namespace Stickies_Window
             titleIcons = store.TitleBarIcons;
             snapNotes = store.SnapNotes;
             macCaret = store.MacCaret;
+            allowIme = store.AllowIme;
             startup = StartupHelper.IsEnabled();
             taskStrike = store.TaskStrike;
             foreach (ActionDef a in FormatActions.All) binds[a.Id] = FormatActions.Get(a.Id);
@@ -111,7 +112,7 @@ namespace Stickies_Window
             emptyCustom.Click += (s, e) => { EmptyCustomSlotsValues(); PushToControls(); };
             colorTip.SetToolTip(emptyCustom, "Clears all 12 custom colors, with their names, text and highlight colors. It takes effect when you press OK.");
             tColors.Controls.Add(emptyCustom);
-            AddResetButton(tText, ResetTextValues, S(210));
+            AddResetButton(tText, ResetTextValues, S(240));
             AddResetButton(tFmt, ResetFormattingValues, S(386));
             AddResetButton(tWin, ResetWindowValues, S(372));
             AddResetButton(tGen, ResetGeneralValues, S(366));
@@ -159,6 +160,7 @@ namespace Stickies_Window
             chkIcons.Checked = titleIcons;
             chkSnap.Checked = snapNotes;
             chkCaret.Checked = macCaret;
+            chkIme.Checked = allowIme;
             chkStartup.Checked = startup;
             chkTaskStrike.Checked = taskStrike;
             foreach (var kv in bindBoxes) kv.Value.Value = binds[kv.Key];
@@ -201,7 +203,7 @@ namespace Stickies_Window
         {
             var d = new StoreData();
             fontName = d.DefaultFontName; fontSize = d.DefaultFontSize; fontStyle = d.DefaultFontStyle;
-            textColor = d.DefaultTextColor; macCaret = d.MacCaret;
+            textColor = d.DefaultTextColor; macCaret = d.MacCaret; allowIme = d.AllowIme;
         }
 
         void ResetFormattingValues()
@@ -439,7 +441,10 @@ namespace Stickies_Window
             chkCaret.Text = "Use the macOS-style text cursor (thin, rounded, blinking)";
             chkCaret.SetBounds(S(14), S(170), S(490), S(24));
             chkCaret.CheckedChanged += (s, e) => { if (!loading) macCaret = chkCaret.Checked; };
-            t.Controls.AddRange(new Control[] { g1, chkCaret });
+            chkIme.Text = "Allow Chinese and other input methods (IME) when typing";
+            chkIme.SetBounds(S(14), S(198), S(490), S(24));
+            chkIme.CheckedChanged += (s, e) => { if (!loading) allowIme = chkIme.Checked; };
+            t.Controls.AddRange(new Control[] { g1, chkCaret, chkIme });
         }
 
         // ---------- tab: Formatting ----------
@@ -783,6 +788,7 @@ namespace Stickies_Window
                 d.TitleBarIcons = titleIcons;
                 d.SnapNotes = snapNotes;
                 d.MacCaret = macCaret;
+                d.AllowIme = allowIme;
                 d.TaskStrike = taskStrike;
                 d.Shortcuts = new List<ShortcutBinding>();
                 foreach (ActionDef a in FormatActions.All)

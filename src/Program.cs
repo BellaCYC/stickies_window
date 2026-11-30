@@ -127,7 +127,7 @@ namespace Stickies_Window
         readonly Control uiThread = new Control();
         readonly System.Threading.EventWaitHandle showEvent;
         HotkeyWindow hotkey;
-        ToolStripMenuItem trayNewNote;
+        ToolStripMenuItem trayNewNote, trayOverview;
         bool settingsOpen;
         DateTime lastSaveWarning = DateTime.MinValue;
         readonly Random rng = new Random();
@@ -184,6 +184,8 @@ namespace Stickies_Window
             AddArrangeItems(arrange);
             menu.Items.Add(arrange);
             menu.Items.Add("Bring All to Front", null, (s, e) => BringAllToFront());
+            trayOverview = new ToolStripMenuItem("Notes Overview", null, (s, e) => OverviewForm.ShowOverview());
+            menu.Items.Add(trayOverview);
             menu.Items.Add(new ToolStripSeparator());
             menu.Items.Add("Settings…", null, (s, e) => ShowSettings(null));
             menu.Items.Add("Open Notes Folder", null, (s, e) => OpenNotesFolder());
@@ -212,6 +214,9 @@ namespace Stickies_Window
             // Save everything when Windows shuts down or you sign out
             Microsoft.Win32.SystemEvents.SessionEnding += (s, e) => SaveAll();
         }
+
+        // Every open note (for the Notes Overview)
+        public List<NoteForm> AllNotes { get { return notes.Where(n => !n.IsDisposed).ToList(); } }
 
         public NoteForm NewNote(string rtf = null, string plain = null, bool fromHotkey = false)
         {
@@ -654,13 +659,14 @@ namespace Stickies_Window
         }
 
         // The three global shortcuts: 1 = new note, 2 = settings, 3 = bring all to front
-        const int HkNew = 1, HkSettings = 2, HkFront = 3;
+        const int HkNew = 1, HkSettings = 2, HkFront = 3, HkOverview = 4;
 
         void OnHotkey(int id)
         {
             if (id == HkNew) NewNote(null, null, true);
             else if (id == HkSettings) { try { uiThread.BeginInvoke((Action)(() => ShowSettings(null))); } catch { } }
             else if (id == HkFront) BringAllToFront();
+            else if (id == HkOverview) { try { uiThread.BeginInvoke((Action)OverviewForm.ShowOverview); } catch { } }
         }
 
         // Registers all global shortcuts. Returns false if another program already uses one of them
@@ -672,8 +678,10 @@ namespace Stickies_Window
             TryRegister(HkNew, c.HotkeyEnabled, c.HotkeyKeys, "New note", clashes);
             TryRegister(HkSettings, c.SettingsHotkeyEnabled, c.SettingsHotkeyKeys, "Settings", clashes);
             TryRegister(HkFront, c.FrontHotkeyEnabled, c.FrontHotkeyKeys, "Bring all to front", clashes);
+            TryRegister(HkOverview, c.OverviewHotkeyEnabled, c.OverviewHotkeyKeys, "Notes overview", clashes);
 
             trayNewNote.ShortcutKeyDisplayString = hotkey.IsRegistered(HkNew) ? HotkeyText(c.HotkeyKeys) : null;
+            trayOverview.ShortcutKeyDisplayString = hotkey.IsRegistered(HkOverview) ? HotkeyText(c.OverviewHotkeyKeys) : null;
             if (clashes.Count == 0) return true;
 
             string msg = "These shortcuts are already used by another program:\n\n  " + string.Join("\n  ", clashes.ToArray()) +

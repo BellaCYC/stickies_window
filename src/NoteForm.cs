@@ -66,12 +66,13 @@ namespace Stickies_Window
             text.AcceptsTab = true;
             text.ScrollBars = RichTextBoxScrollBars.ForcedVertical;   // hidden: it sits outside the viewport; the thin overlay bar replaces it
             text.MacCaret = store.MacCaret;
+            ApplyIme();
             Icon = NoteManager.AppIcon;
             text.ForeColor = DefaultText;
             text.Font = MakeFont(store.DefaultFontName, store.DefaultFontSize, (FontStyle)store.DefaultFontStyle);
             text.AllowDrop = true;
             text.EnableAutoDragDrop = false;
-            text.TextChanged += (s, e) => { dirty = true; linkedDirty = true; bar.Invalidate(); NoteManager.Instance.QueueSave(); };
+            text.TextChanged += (s, e) => { dirty = true; linkedDirty = true; bar.Invalidate(); NoteManager.Instance.QueueSave(); ScheduleCode(); };
             text.LinkClicked += (s, e) => OpenLink(e.LinkText);
             text.DragEnter += OnFileDragEnter;
             text.DragDrop += OnFileDrop;
@@ -131,6 +132,7 @@ namespace Stickies_Window
             Resize += (s, e) => { if (!Data.Collapsed && !isFull) expandedHeight = Height; NoteManager.Instance.QueueSave(); };
             Activated += (s, e) => bar.Invalidate();
             Deactivate += (s, e) => bar.Invalidate();
+            Shown += (s, e) => StartInkIfNeeded();
         }
 
         void LayoutText()
@@ -443,6 +445,7 @@ namespace Stickies_Window
         public void RefreshLook()
         {
             text.MacCaret = NoteManager.Instance.Data.MacCaret;
+            ApplyIme();
             text.Invalidate();
             // the shadow belongs to the window itself, so switching between sharp and rounded rebuilds the window once
             if (IsHandleCreated && shadowApplied != NoteManager.Instance.Data.RoundedCorners) RecreateHandle();
@@ -464,6 +467,14 @@ namespace Stickies_Window
 
         public void FocusText() { if (!Data.Collapsed) text.Focus(); }
 
+        // English-only typing unless Chinese / other input methods are allowed in Settings > Text.
+        // With the input method off, the keyboard always types plain letters, so the text never
+        // switches to another language's font halfway through a line.
+        void ApplyIme()
+        {
+            text.ImeMode = NoteManager.Instance.Data.AllowIme ? ImeMode.NoControl : ImeMode.Disable;
+        }
+
         void ApplyColor()
         {
             BackColor = Palette.For(Data);
@@ -472,6 +483,8 @@ namespace Stickies_Window
             text.BackColor = BackColor;
             bar.Invalidate();
         }
+
+        public string PlainText { get { return text.Text; } }
 
         public string FirstLine
         {
@@ -810,7 +823,13 @@ namespace Stickies_Window
 
         protected override bool ProcessCmdKey(ref Message msg, Keys keyData)
         {
+            // while drawing (Ctrl+Shift+P), keys pick the tool instead of typing
+            if (Note != null && Note.InkActive) { Note.HandleInkKey(keyData); return true; }
             if (Note != null && Note.HandleKey(keyData)) return true;
+            // an image copied from a web page gets that page as its link
+            if (Note != null && (keyData == (Keys.Control | Keys.V) || keyData == (Keys.Shift | Keys.Insert)) && Note.PasteWebImage()) return true;
+            // ``` + Enter / Space starts a code block; Enter inside one keeps the indent
+            if (Note != null && (keyData == Keys.Return || keyData == Keys.Space) && Note.HandleCodeKey(keyData)) return true;
             // the rich text box has its own Ctrl+B/I/U; if you moved those shortcuts, don't let the old keys act
             if (keyData == (Keys.Control | Keys.L)) return true;
             if ((keyData == (Keys.Control | Keys.B) || keyData == (Keys.Control | Keys.I) || keyData == (Keys.Control | Keys.U))
@@ -819,11 +838,23 @@ namespace Stickies_Window
         }
 
         // Clicking a task checkbox ticks it
+        Point downAt;
+
         protected override void OnMouseDown(MouseEventArgs e)
         {
+            downAt = e.Location;
             base.OnMouseDown(e);
             if (e.Button == MouseButtons.Left && Note != null && ModifierKeys == Keys.None && e.Clicks == 1)
                 Note.TryToggleTaskAt(e.Location);
+        }
+
+        // A plain click on a linked image opens its link
+        protected override void OnMouseUp(MouseEventArgs e)
+        {
+            base.OnMouseUp(e);
+            if (e.Button == MouseButtons.Left && Note != null && ModifierKeys == Keys.None
+                && Math.Abs(e.X - downAt.X) < 4 && Math.Abs(e.Y - downAt.Y) < 4)
+                Note.TryOpenImageLinkAt(e.Location);
         }
     }
 

@@ -1,5 +1,7 @@
 # Stickies_Window
 
+By Bella (BellaCYC) and Jayraj Nakum (jayraj0x0).
+
 A copy of macOS Stickies for Windows. Small single `.exe`, nothing to install.
 
 ## Build
@@ -40,6 +42,10 @@ Needs Windows 10 or 11 (.NET Framework 4.8 is already built in). Rounded corners
 | Save As | `Ctrl+Shift+S` |
 | Print | `Ctrl+P` |
 | Images | Paste, or drag an image file onto a note |
+| Notes overview (all notes as a stack of cards) | `Ctrl+Shift+O`, `Alt+Shift+O` from anywhere, or the tray menu |
+| Pen / highlighter on the note | `Ctrl+Shift+P` (see below) |
+| Link an image to a website | Click the image, then `Ctrl+K` |
+| Code block | Type ```` ``` ```` (or ```` ```python ````) then `Enter` or `Space` |
 | Quit | Right-click the tray icon > Quit Stickies_Window |
 
 ### Formatting shortcuts
@@ -58,6 +64,43 @@ All of these can be changed in Settings > Formatting. Press a shortcut again to 
 - **Links:** just type or paste a web address and it becomes clickable on its own.
 - **Highlight:** by default the color adapts to the note color and its text color, so it always shows up and the text stays readable. You can choose a highlight color for each note color in Settings > Colors (the "Hl" button).
 
+## Notes overview
+
+`Ctrl+Shift+O` in a note, `Alt+Shift+O` from anywhere, or the tray menu. Every note shows as a card in its own color, newest on top, with its first lines and whether it is on top, minimized or collapsed.
+
+- Type to filter by text, `Up` / `Down` to move, `Enter` or a click to open the note, `Esc` to close.
+
+## Drawing on a note
+
+`Ctrl+Shift+P` turns the note into a page you can draw on, right over the text. Drawings scroll with the text and are saved with the note.
+
+| Key | Does |
+|---|---|
+| `P` | Pen |
+| `H` | Highlighter (see-through, wide) |
+| `E` | Eraser (drag over a line to remove it) |
+| `C` | Next color |
+| `Ctrl+Z` | Undo the last line or erase |
+| `Shift+Delete` | Clear the whole drawing |
+| `Esc` or `Ctrl+Shift+P` | Done: back to typing |
+
+## Image links
+
+- Click an image, press `Ctrl+K`, and paste a web address. Clicking the image opens it. Leave it empty to remove the link.
+- An image copied from Chrome or Edge ("Copy image") and pasted with `Ctrl+V` gets the page it came from as its link automatically.
+- How it works: the link is not stored in the text (the text engine has nowhere to keep it). The picture's data is fingerprinted, and the fingerprint is linked to the address in `notes.xml`. So the link follows the picture when you move it, cut and paste it, or copy it into another note. (Links are not included in `.sticky` / `.rtf` exports.)
+
+## Code blocks
+
+- Type ```` ``` ```` at the start of a line and press `Enter` or `Space`: a dark code block starts, labeled `auto`, and it guesses the language from what you type.
+- Type ```` ```python ```` (or `js`, `ts`, `java`, `c#`, `cpp`, `html`, `css`, `sql`, `bash`, `json`) to choose the language. Type a different language on the label line any time to change it.
+- Inside a block, `Enter` keeps the indent. To leave the block, type ```` ``` ```` on its own line and press `Enter`, or press `Enter` on two empty lines.
+- Colors appear a moment after you stop typing. Starting or leaving a block is a single `Ctrl+Z`.
+
+## Typing languages
+
+By default notes are English only: Chinese and other input methods (IME) are switched off while you type in a note, so the text never jumps to another language's font halfway through a line. Turn them on in Settings > Text > "Allow Chinese and other input methods (IME) when typing".
+
 ## Look
 
 - **Corners:** sharp 90-degree corners by default, like macOS Stickies, with a solid 2 pixel black border. Switch to rounded in Settings > Window: rounded notes have no border and use the soft Windows shadow instead (rounded corners need Windows 11).
@@ -72,14 +115,14 @@ All of these can be changed in Settings > Formatting. Press a shortcut again to 
 
 | Name | Color | Text |
 |---|---|---|
-| Yellow | `#F2E6B3` | black |
-| Pink | `#E3D0CC` | black |
-| Gray | `#BFBEBD` | black |
-| Beige | `#D8D3C9` | black |
-| Blue | `#99B9C6` | black |
-| Green | `#A9B4A1` | black |
+| Torinoko 鳥の子 (yellow) | `#F2E6B3` | black |
+| Sakura-nezumi 桜鼠 (pink) | `#E3D0CC` | black |
+| Gin-nezumi 銀鼠 (gray) | `#BFBEBD` | black |
+| Kinari 生成り (beige) | `#D8D3C9` | black |
+| Kamenozoki 甕覗 (blue) | `#BECBD3` | black |
+| Yanagi-nezumi 柳鼠 (green) | `#A9B4A1` | black |
 
-A muted Morandi palette: pale yellow like aged paper, dusty pink, neutral gray, warm beige, serene blue and soft sage green.
+A muted Morandi palette named after Japanese traditional colors: torinoko is eggshell paper, sakura-nezumi is "cherry-blossom mouse gray", gin-nezumi is silver gray, kinari is unbleached cloth, kamenozoki means "a peek into the indigo jar" (the palest indigo dye), and yanagi-nezumi is willow gray.
 
 - **Your own colors:** in Settings > Colors, click a square and enter a hex code (`#FEF49C`) or RGB values.
 - **Names:** every color's name can be changed (type in the box under its square), so a color called "Yellow" can be turned into whatever it really is. The names show up in the right-click Color menu and in Settings.
@@ -97,7 +140,7 @@ Open with `Ctrl+,`, the tray menu, or `Alt+`` ` from anywhere.
 - **Text:** default font, size, style and color for new notes, and the text cursor.
 - **Formatting:** change any formatting shortcut, and whether checked tasks get a strikethrough.
 - **Window:** sharp or rounded corners, title bar icons, snapping notes together.
-- **General:** start with Windows, the three shortcuts that work from anywhere (new note `Alt+Shift+T`, Settings `Alt+`` ` and bring all to front `Alt+Shift+F`), and the notes folder.
+- **General:** start with Windows, the shortcuts that work from anywhere (new note `Alt+Shift+T`, Settings `Alt+`` `, and bring all to front `Alt+Shift+F`), and the notes folder. The notes overview shortcut `Alt+Shift+O` also works from anywhere (it can't be changed yet).
 
 **How a fresh install starts:** font Consolas 17.25 pt, new notes open in the center of the screen, and the new-note color mode is "Start with my color, then cycle" (Yellow first, then the rest in order).
 

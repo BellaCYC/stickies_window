@@ -22,7 +22,21 @@ namespace Stickies_Window
         public int TextBase;             // ARGB of the standard text color last applied to this note (0 = unknown)
         public int HighlightBase;        // ARGB of the highlight color last applied to this note (0 = unknown)
 
-        public NoteData Clone() { return (NoteData)MemberwiseClone(); }
+        public List<InkStroke> Ink = new List<InkStroke>();   // pen and highlighter drawings on the note
+
+        public NoteData Clone()
+        {
+            var c = (NoteData)MemberwiseClone();
+            c.Ink = new List<InkStroke>(Ink);
+            return c;
+        }
+    }
+
+    // A link on an image: clicking the image opens Url
+    public class ImageLink
+    {
+        public string Hash;     // fingerprint of the picture's data, so the link follows the picture when it is moved or copied
+        public string Url;
     }
 
     // A formatting shortcut you changed (shortcuts you never touched use their defaults)
@@ -71,6 +85,10 @@ namespace Stickies_Window
         public bool TitleBarIcons = true;        // show small icons on the title bar buttons while the mouse is over the bar
         public bool MacCaret = true;             // thin rounded blinking text cursor like macOS
         public bool SnapNotes = true;            // notes stick to each other's edges like magnets when dragged close
+        public bool AllowIme = false;            // false = typing in notes is English only (Chinese / other input methods are switched off)
+
+        // Links attached to images: the picture's fingerprint and the web address it opens
+        public List<ImageLink> ImageLinks = new List<ImageLink>();
 
         // Formatting
         public bool TaskStrike = true;           // checking a task strikes through its text
@@ -90,6 +108,8 @@ namespace Stickies_Window
         public bool SettingsHotkeyEnabled = true;
         public int FrontHotkeyKeys = (int)(Keys.Alt | Keys.Shift | Keys.F);      // bring all notes to front
         public bool FrontHotkeyEnabled = true;
+        public int OverviewHotkeyKeys = (int)(Keys.Alt | Keys.Shift | Keys.O);   // notes overview
+        public bool OverviewHotkeyEnabled = true;
     }
 
     public static class Store
@@ -244,7 +264,8 @@ namespace Stickies_Window
 
         static readonly string[] DefaultNames =
         {
-            "Yellow", "Pink", "Gray", "Beige", "Blue", "Green",
+            // Japanese traditional color names (romaji + kanji)
+            "Torinoko \u9CE5\u306E\u5B50", "Sakura-nezumi \u685C\u9F20", "Gin-nezumi \u9280\u9F20", "Kinari \u751F\u6210\u308A", "Kamenozoki \u7515\u8997", "Yanagi-nezumi \u67F3\u9F20",
             "Custom 1", "Custom 2", "Custom 3", "Custom 4", "Custom 5", "Custom 6",
             "Custom 7", "Custom 8", "Custom 9", "Custom 10", "Custom 11", "Custom 12"
         };
@@ -260,15 +281,15 @@ namespace Stickies_Window
 
         public static string StandardName(int i) { return DefaultNames[i]; }
 
-        // Morandi palette
+        // Morandi palette, named after Japanese traditional colors
         public static readonly Color[] Defaults =
         {
-            Color.FromArgb(0xF2, 0xE6, 0xB3),   // Yellow: pale, muted, like aged paper
-            Color.FromArgb(0xE3, 0xD0, 0xCC),   // Pink: dusty and warm
-            Color.FromArgb(0xBF, 0xBE, 0xBD),   // Gray: neutral
-            Color.FromArgb(0xD8, 0xD3, 0xC9),   // Beige: warm and earthy
-            Color.FromArgb(0x99, 0xB9, 0xC6),   // Blue: serene and muted
-            Color.FromArgb(0xA9, 0xB4, 0xA1)    // Green: soft sage
+            Color.FromArgb(0xF2, 0xE6, 0xB3),   // Torinoko  eggshell paper yellow
+            Color.FromArgb(0xE3, 0xD0, 0xCC),   // Sakura-nezumi  dusty cherry-blossom pink
+            Color.FromArgb(0xBF, 0xBE, 0xBD),   // Gin-nezumi  silver gray
+            Color.FromArgb(0xD8, 0xD3, 0xC9),   // Kinari  unbleached cloth beige
+            Color.FromArgb(0xBE, 0xCB, 0xD3),   // Kamenozoki  "a peek into the indigo jar", pale blue
+            Color.FromArgb(0xA9, 0xB4, 0xA1)    // Yanagi-nezumi  willow gray-green
         };
 
         // Every built-in color uses the normal text color (pure black)
@@ -278,6 +299,12 @@ namespace Stickies_Window
         // these in a built-in slot, it is treated as "default" so it upgrades to the current colors
         static readonly Color[][] OlderDefaults =
         {
+            // the Morandi set before the blue changed
+            new[] { Color.FromArgb(0xF2,0xE6,0xB3), Color.FromArgb(0xE3,0xD0,0xCC), Color.FromArgb(0xBF,0xBE,0xBD),
+                    Color.FromArgb(0xD8,0xD3,0xC9), Color.FromArgb(0x99,0xB9,0xC6), Color.FromArgb(0xA9,0xB4,0xA1) },
+            // the blue-gray that was put into the Pink slot by hand before it became the built-in blue
+            new[] { Color.FromArgb(0xF2,0xE6,0xB3), Color.FromArgb(0xBE,0xCB,0xD3), Color.FromArgb(0xBF,0xBE,0xBD),
+                    Color.FromArgb(0xD8,0xD3,0xC9), Color.FromArgb(0xBE,0xCB,0xD3), Color.FromArgb(0xA9,0xB4,0xA1) },
             new[] { Color.FromArgb(0xF3,0xE4,0xAA), Color.FromArgb(0xC9,0xDB,0xE8), Color.FromArgb(0xCF,0xE0,0xC3),
                     Color.FromArgb(0xEE,0xD3,0xD3), Color.FromArgb(0xDC,0xD3,0xE8), Color.FromArgb(0xE2,0xE0,0xDC) },
             new[] { Color.FromArgb(0xFE,0xF4,0x9C), Color.FromArgb(0xAD,0xF4,0xFF), Color.FromArgb(0xB2,0xFF,0xA0),

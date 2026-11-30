@@ -119,7 +119,8 @@ namespace Stickies_Window
                 Item("Keep Snapped Notes on Top", "Ctrl+Shift+Alt+F", (s, e) => NoteManager.Instance.ToggleKeepGroupOnTop(this)),
                 Item("Use This Text Style for New Notes", null, (s, e) => UseAsDefault()),
                 arrange,
-                Item("Bring All to Front", null, (s, e) => NoteManager.Instance.BringAllToFront())
+                Item("Bring All to Front", null, (s, e) => NoteManager.Instance.BringAllToFront()),
+                Item("Notes Overview", "Ctrl+Shift+O", (s, e) => OverviewForm.ShowOverview())
             });
 
             m.Items.AddRange(new ToolStripItem[] { file, edit, font, format, align, color, window });
@@ -217,6 +218,9 @@ namespace Stickies_Window
                 case Keys.Control | Keys.Alt | Keys.Shift | Keys.F: NoteManager.Instance.ToggleKeepGroupOnTop(this); return true;
                 case Keys.Control | Keys.Alt | Keys.T: ToggleTranslucent(); return true;
                 case Keys.Control | Keys.M: ToggleCollapse(); return true;
+                case Keys.Control | Keys.Shift | Keys.O: OverviewForm.ShowOverview(); return true;
+                case Keys.Control | Keys.Shift | Keys.P: ToggleInk(); return true;
+                case Keys.Control | Keys.K: EditImageLink(); return true;
             }
             return false;
         }
