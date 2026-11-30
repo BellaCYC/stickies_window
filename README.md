@@ -46,6 +46,7 @@ Needs Windows 10 or 11 (.NET Framework 4.8 is already built in). Rounded corners
 | Pen / highlighter on the note | `Ctrl+Shift+P` (see below) |
 | Link an image to a website | Click the image, then `Ctrl+K` |
 | Code block | Type ```` ``` ```` (or ```` ```python ````) then `Enter` or `Space` |
+| Screenshot to a note (keeps the source) | `Alt+Shift+S` from anywhere |
 | Quit | Right-click the tray icon > Quit Stickies_Window |
 
 ### Formatting shortcuts
@@ -66,9 +67,9 @@ All of these can be changed in Settings > Formatting. Press a shortcut again to 
 
 ## Notes overview
 
-`Ctrl+Shift+O` in a note, `Alt+Shift+O` from anywhere, or the tray menu. Every note shows as a card in its own color, newest on top, with its first lines and whether it is on top, minimized or collapsed.
+`Ctrl+Shift+O` in a note, `Alt+Shift+O` from anywhere, or the tray menu. An iOS-style frosted glass panel slides down from the top of the screen; the glass blurs and tints with whatever is behind it. Every note is a card in its own color, newest first, and the cards float in one after another.
 
-- Type to filter by text, `Up` / `Down` to move, `Enter` or a click to open the note, `Esc` to close.
+- Just type to search every note (Chinese too), `Up` / `Down` to move, `Enter` or a click to open the note, `Esc` to clear the search or close. Clicking anywhere else closes it.
 
 ## Drawing on a note
 
@@ -92,14 +93,23 @@ All of these can be changed in Settings > Formatting. Press a shortcut again to 
 
 ## Code blocks
 
-- Type ```` ``` ```` at the start of a line and press `Enter` or `Space`: a dark code block starts, labeled `auto`, and it guesses the language from what you type.
+- Type ```` ``` ```` at the start of a line and press `Enter` or `Space`: a code block starts, labeled `auto`, and it guesses the language from what you type.
+- It looks like HackMD / GitHub: a light rounded box with a thin border and padding, the language in small gray letters at the top right, and GitHub-style syntax colors.
 - Type ```` ```python ```` (or `js`, `ts`, `java`, `c#`, `cpp`, `html`, `css`, `sql`, `bash`, `json`) to choose the language. Type a different language on the label line any time to change it.
 - Inside a block, `Enter` keeps the indent. To leave the block, type ```` ``` ```` on its own line and press `Enter`, or press `Enter` on two empty lines.
 - Colors appear a moment after you stop typing. Starting or leaving a block is a single `Ctrl+Z`.
 
 ## Typing languages
 
-By default notes are English only: Chinese and other input methods (IME) are switched off while you type in a note, so the text never jumps to another language's font halfway through a line. Turn them on in Settings > Text > "Allow Chinese and other input methods (IME) when typing".
+Chinese and other input methods (IME) work in notes. English letters and spaces stay in the note's own font while the Chinese input method is on, so the text doesn't jump to another font and size halfway through a line. To lock notes to English, use Settings > Text > "English only".
+
+## Changing the font or size
+
+Change the default font or size in Settings > Text and every note follows: the main text of each note (its most common size) gets the new size, and text in the old default font gets the new font. Headings you sized yourself, code blocks and checkboxes stay as they are. `Ctrl++` / `Ctrl+-` also work on a selection with mixed sizes.
+
+## Screenshot to a note
+
+`Alt+Shift+S` from anywhere (or the tray menu), like the Samsung screenshot: the screen freezes, drag over what you want (`Enter` takes the whole screen, `Esc` cancels). A new note opens with the picture and where it came from: the window title and app, and for Chrome, Edge, Brave or Firefox the web address. Clicking the picture opens that page again (or the app). The screenshot is also copied to the clipboard.
 
 ## Look
 

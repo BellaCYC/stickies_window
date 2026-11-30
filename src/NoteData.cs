@@ -85,7 +85,7 @@ namespace Stickies_Window
         public bool TitleBarIcons = true;        // show small icons on the title bar buttons while the mouse is over the bar
         public bool MacCaret = true;             // thin rounded blinking text cursor like macOS
         public bool SnapNotes = true;            // notes stick to each other's edges like magnets when dragged close
-        public bool AllowIme = false;            // false = typing in notes is English only (Chinese / other input methods are switched off)
+        public bool EnglishOnly = false;         // true = Chinese and other input methods (IME) are switched off in notes
 
         // Links attached to images: the picture's fingerprint and the web address it opens
         public List<ImageLink> ImageLinks = new List<ImageLink>();
@@ -110,6 +110,8 @@ namespace Stickies_Window
         public bool FrontHotkeyEnabled = true;
         public int OverviewHotkeyKeys = (int)(Keys.Alt | Keys.Shift | Keys.O);   // notes overview
         public bool OverviewHotkeyEnabled = true;
+        public int ShotHotkeyKeys = (int)(Keys.Alt | Keys.Shift | Keys.S);       // screenshot to a note
+        public bool ShotHotkeyEnabled = true;
     }
 
     public static class Store

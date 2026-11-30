@@ -127,7 +127,7 @@ namespace Stickies_Window
         readonly Control uiThread = new Control();
         readonly System.Threading.EventWaitHandle showEvent;
         HotkeyWindow hotkey;
-        ToolStripMenuItem trayNewNote, trayOverview;
+        ToolStripMenuItem trayNewNote, trayOverview, trayShot;
         bool settingsOpen;
         DateTime lastSaveWarning = DateTime.MinValue;
         readonly Random rng = new Random();
@@ -186,6 +186,8 @@ namespace Stickies_Window
             menu.Items.Add("Bring All to Front", null, (s, e) => BringAllToFront());
             trayOverview = new ToolStripMenuItem("Notes Overview", null, (s, e) => OverviewForm.ShowOverview());
             menu.Items.Add(trayOverview);
+            trayShot = new ToolStripMenuItem("Screenshot to Note", null, (s, e) => uiThread.BeginInvoke((Action)Screenshot.Take));
+            menu.Items.Add(trayShot);
             menu.Items.Add(new ToolStripSeparator());
             menu.Items.Add("Settings…", null, (s, e) => ShowSettings(null));
             menu.Items.Add("Open Notes Folder", null, (s, e) => OpenNotesFolder());
@@ -213,6 +215,23 @@ namespace Stickies_Window
 
             // Save everything when Windows shuts down or you sign out
             Microsoft.Win32.SystemEvents.SessionEnding += (s, e) => SaveAll();
+        }
+
+        // A new note holding a screenshot and where it came from
+        public void NewScreenshotNote(Bitmap shot, SourceInfo src)
+        {
+            NoteForm f = NewNote(null, null, true);
+            Rectangle wa = Screen.FromControl(f).WorkingArea;
+            int w = Math.Max(NoteForm.S(260), Math.Min(shot.Width + NoteForm.S(40), NoteForm.S(480)));
+            double scale = Math.Min(1.0, (w - NoteForm.S(40)) / (double)shot.Width);
+            int h = (int)(shot.Height * scale) + NoteForm.S(120);
+            h = Math.Max(NoteForm.S(200), Math.Min(h, wa.Height * 3 / 4));
+            f.Size = new Size(w, h);
+            if (f.Right > wa.Right) f.Left = Math.Max(wa.Left, wa.Right - w);
+            if (f.Bottom > wa.Bottom) f.Top = Math.Max(wa.Top, wa.Bottom - h);
+            f.InsertScreenshot(shot, src);
+            f.ForceToFront();
+            QueueSave();
         }
 
         // Every open note (for the Notes Overview)
@@ -525,6 +544,12 @@ namespace Stickies_Window
             foreach (var n in notes) n.RefreshLook();
         }
 
+        // The default font or size changed in Settings: every note's main text follows it
+        public void ApplyDefaultFont(string oldFace, string newFace, float newSize)
+        {
+            foreach (var n in notes) n.ApplyDefaultFont(oldFace, newFace, newSize);
+        }
+
         // ---------- storage ----------
         // First run: ask where to save. Later runs: only ask if the folder stopped working
         void InitStorage()
@@ -659,7 +684,7 @@ namespace Stickies_Window
         }
 
         // The three global shortcuts: 1 = new note, 2 = settings, 3 = bring all to front
-        const int HkNew = 1, HkSettings = 2, HkFront = 3, HkOverview = 4;
+        const int HkNew = 1, HkSettings = 2, HkFront = 3, HkOverview = 4, HkShot = 5;
 
         void OnHotkey(int id)
         {
@@ -667,6 +692,7 @@ namespace Stickies_Window
             else if (id == HkSettings) { try { uiThread.BeginInvoke((Action)(() => ShowSettings(null))); } catch { } }
             else if (id == HkFront) BringAllToFront();
             else if (id == HkOverview) { try { uiThread.BeginInvoke((Action)OverviewForm.ShowOverview); } catch { } }
+            else if (id == HkShot) { try { uiThread.BeginInvoke((Action)Screenshot.Take); } catch { } }
         }
 
         // Registers all global shortcuts. Returns false if another program already uses one of them
@@ -679,9 +705,11 @@ namespace Stickies_Window
             TryRegister(HkSettings, c.SettingsHotkeyEnabled, c.SettingsHotkeyKeys, "Settings", clashes);
             TryRegister(HkFront, c.FrontHotkeyEnabled, c.FrontHotkeyKeys, "Bring all to front", clashes);
             TryRegister(HkOverview, c.OverviewHotkeyEnabled, c.OverviewHotkeyKeys, "Notes overview", clashes);
+            TryRegister(HkShot, c.ShotHotkeyEnabled, c.ShotHotkeyKeys, "Screenshot to note", clashes);
 
             trayNewNote.ShortcutKeyDisplayString = hotkey.IsRegistered(HkNew) ? HotkeyText(c.HotkeyKeys) : null;
             trayOverview.ShortcutKeyDisplayString = hotkey.IsRegistered(HkOverview) ? HotkeyText(c.OverviewHotkeyKeys) : null;
+            trayShot.ShortcutKeyDisplayString = hotkey.IsRegistered(HkShot) ? HotkeyText(c.ShotHotkeyKeys) : null;
             if (clashes.Count == 0) return true;
 
             string msg = "These shortcuts are already used by another program:\n\n  " + string.Join("\n  ", clashes.ToArray()) +

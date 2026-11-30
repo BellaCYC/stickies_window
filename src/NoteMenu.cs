@@ -120,7 +120,8 @@ namespace Stickies_Window
                 Item("Use This Text Style for New Notes", null, (s, e) => UseAsDefault()),
                 arrange,
                 Item("Bring All to Front", null, (s, e) => NoteManager.Instance.BringAllToFront()),
-                Item("Notes Overview", "Ctrl+Shift+O", (s, e) => OverviewForm.ShowOverview())
+                Item("Notes Overview", "Ctrl+Shift+O", (s, e) => OverviewForm.ShowOverview()),
+                Item("Screenshot to Note", "Alt+Shift+S", (s, e) => BeginInvoke((Action)Screenshot.Take))
             });
 
             m.Items.AddRange(new ToolStripItem[] { file, edit, font, format, align, color, window });
@@ -276,6 +277,12 @@ namespace Stickies_Window
 
         void ChangeSize(float delta)
         {
+            // a selection with mixed sizes grows / shrinks every part of it (EM_SETFONTSIZE)
+            if (text.SelectionLength > 0)
+            {
+                SendMessage(text.Handle, 0x4DF, (IntPtr)(int)delta, IntPtr.Zero);
+                return;
+            }
             Font f = text.SelectionFont ?? text.Font;
             float size = Math.Max(6f, Math.Min(96f, f.Size + delta));
             try { text.SelectionFont = new Font(f.FontFamily, size, f.Style); } catch { }

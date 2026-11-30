@@ -66,6 +66,7 @@ namespace Stickies_Window
             text.AcceptsTab = true;
             text.ScrollBars = RichTextBoxScrollBars.ForcedVertical;   // hidden: it sits outside the viewport; the thin overlay bar replaces it
             text.MacCaret = store.MacCaret;
+            text.HandleCreated += (s, e) => ApplyIme();
             ApplyIme();
             Icon = NoteManager.AppIcon;
             text.ForeColor = DefaultText;
@@ -118,6 +119,7 @@ namespace Stickies_Window
             if (!isNew && File.Exists(path))
             {
                 try { text.LoadFile(path, RichTextBoxStreamType.RichText); } catch { }
+                try { NoteMayHaveCode(File.ReadAllText(path)); } catch { }
             }
             dirty = false;
             ApplyNoteTextColor();       // text color that goes with this note's color (may recolor older text)
@@ -132,7 +134,7 @@ namespace Stickies_Window
             Resize += (s, e) => { if (!Data.Collapsed && !isFull) expandedHeight = Height; NoteManager.Instance.QueueSave(); };
             Activated += (s, e) => bar.Invalidate();
             Deactivate += (s, e) => bar.Invalidate();
-            Shown += (s, e) => StartInkIfNeeded();
+            Shown += (s, e) => { StartInkIfNeeded(); RefreshCodeBoxes(); };
         }
 
         void LayoutText()
@@ -467,12 +469,17 @@ namespace Stickies_Window
 
         public void FocusText() { if (!Data.Collapsed) text.Focus(); }
 
-        // English-only typing unless Chinese / other input methods are allowed in Settings > Text.
-        // With the input method off, the keyboard always types plain letters, so the text never
-        // switches to another language's font halfway through a line.
+        // Chinese and other input methods work in notes (unless "English only" is on in Settings > Text).
+        // Dual-font mode keeps English letters and spaces in the note's own font while the Chinese
+        // input method is on, so the text doesn't jump to another font (and size) halfway through a line.
+        const int EM_SETLANGOPTIONS = 0x478, EM_GETLANGOPTIONS = 0x479, IMF_DUALFONT = 0x80;
+
         void ApplyIme()
         {
-            text.ImeMode = NoteManager.Instance.Data.AllowIme ? ImeMode.NoControl : ImeMode.Disable;
+            text.ImeMode = NoteManager.Instance.Data.EnglishOnly ? ImeMode.Disable : ImeMode.NoControl;
+            if (!text.IsHandleCreated) return;
+            int opt = (int)SendMessage(text.Handle, EM_GETLANGOPTIONS, IntPtr.Zero, IntPtr.Zero);
+            SendMessage(text.Handle, EM_SETLANGOPTIONS, IntPtr.Zero, (IntPtr)(opt | IMF_DUALFONT));
         }
 
         void ApplyColor()
@@ -624,6 +631,8 @@ namespace Stickies_Window
         public void LoadRtf(string rtf)
         {
             try { text.Rtf = rtf; } catch { text.Text = rtf; }
+            NoteMayHaveCode(rtf);
+            ScheduleCode();
         }
 
         public void LoadPlain(string plain) { text.Text = plain; }
@@ -810,6 +819,7 @@ namespace Stickies_Window
         protected override void WndProc(ref Message m)
         {
             base.WndProc(ref m);
+            if (m.Msg == WM_PAINT && Note != null) Note.PaintCodeBoxes();   // the code block boxes
             if (!MacCaret) return;
             if (m.Msg == WM_PAINT) DrawCaret();
             if (Focused) DestroyCaret();       // hide the thin system caret, ours replaces it

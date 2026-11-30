@@ -17,7 +17,7 @@ namespace Stickies_Window
         bool hotkeyOn;
         int setKeys, frontKeys;
         bool setOn, frontOn;
-        bool rounded, titleIcons, taskStrike, snapNotes, macCaret, startup, allowIme;
+        bool rounded, titleIcons, taskStrike, snapNotes, macCaret, startup, englishOnly;
         readonly Dictionary<string, Keys> binds = new Dictionary<string, Keys>();
         readonly Dictionary<string, HotkeyBox> bindBoxes = new Dictionary<string, HotkeyBox>();
         string pendingFolder;
@@ -73,7 +73,7 @@ namespace Stickies_Window
             titleIcons = store.TitleBarIcons;
             snapNotes = store.SnapNotes;
             macCaret = store.MacCaret;
-            allowIme = store.AllowIme;
+            englishOnly = store.EnglishOnly;
             startup = StartupHelper.IsEnabled();
             taskStrike = store.TaskStrike;
             foreach (ActionDef a in FormatActions.All) binds[a.Id] = FormatActions.Get(a.Id);
@@ -160,7 +160,7 @@ namespace Stickies_Window
             chkIcons.Checked = titleIcons;
             chkSnap.Checked = snapNotes;
             chkCaret.Checked = macCaret;
-            chkIme.Checked = allowIme;
+            chkIme.Checked = englishOnly;
             chkStartup.Checked = startup;
             chkTaskStrike.Checked = taskStrike;
             foreach (var kv in bindBoxes) kv.Value.Value = binds[kv.Key];
@@ -203,7 +203,7 @@ namespace Stickies_Window
         {
             var d = new StoreData();
             fontName = d.DefaultFontName; fontSize = d.DefaultFontSize; fontStyle = d.DefaultFontStyle;
-            textColor = d.DefaultTextColor; macCaret = d.MacCaret; allowIme = d.AllowIme;
+            textColor = d.DefaultTextColor; macCaret = d.MacCaret; englishOnly = d.EnglishOnly;
         }
 
         void ResetFormattingValues()
@@ -441,9 +441,9 @@ namespace Stickies_Window
             chkCaret.Text = "Use the macOS-style text cursor (thin, rounded, blinking)";
             chkCaret.SetBounds(S(14), S(170), S(490), S(24));
             chkCaret.CheckedChanged += (s, e) => { if (!loading) macCaret = chkCaret.Checked; };
-            chkIme.Text = "Allow Chinese and other input methods (IME) when typing";
+            chkIme.Text = "English only: switch off Chinese and other input methods in notes";
             chkIme.SetBounds(S(14), S(198), S(490), S(24));
-            chkIme.CheckedChanged += (s, e) => { if (!loading) allowIme = chkIme.Checked; };
+            chkIme.CheckedChanged += (s, e) => { if (!loading) englishOnly = chkIme.Checked; };
             t.Controls.AddRange(new Control[] { g1, chkCaret, chkIme });
         }
 
@@ -773,9 +773,15 @@ namespace Stickies_Window
                 if (!mgr.ChangeFolder(pendingFolder)) return false;
                 pendingFolder = null;
             }
+            string oldFace = null; float oldSize = 0;
             if (mgr.Data == before)
             {
                 var d = mgr.Data;
+                if (d.DefaultFontName != fontName || Math.Abs(d.DefaultFontSize - fontSize) > 0.01f)
+                {
+                    oldFace = d.DefaultFontName;
+                    oldSize = d.DefaultFontSize;
+                }
                 d.ColorMode = colorMode;
                 d.DefaultColor = fixedIndex;
                 d.DefaultCustomColor = fixedCustom;
@@ -788,7 +794,7 @@ namespace Stickies_Window
                 d.TitleBarIcons = titleIcons;
                 d.SnapNotes = snapNotes;
                 d.MacCaret = macCaret;
-                d.AllowIme = allowIme;
+                d.EnglishOnly = englishOnly;
                 d.TaskStrike = taskStrike;
                 d.Shortcuts = new List<ShortcutBinding>();
                 foreach (ActionDef a in FormatActions.All)
@@ -806,6 +812,7 @@ namespace Stickies_Window
                 d.DisabledColors = Palette.ExportDisabled();
             }
             mgr.RefreshLook();
+            if (oldFace != null) mgr.ApplyDefaultFont(oldFace, fontName, fontSize);   // existing notes follow the new font / size
             mgr.SaveAll();
             return true;
         }

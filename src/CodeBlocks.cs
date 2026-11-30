@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.Drawing;
+using System.Drawing.Drawing2D;
 using System.Reflection;
 using System.Runtime.InteropServices;
 using System.Text.RegularExpressions;
@@ -13,23 +14,121 @@ namespace Stickies_Window
     //   ```python  then Enter (or Space)    -> a code block in that language
     // Inside a block: Enter keeps the indent. Leave it with ``` + Enter on its own line, or Enter on two empty lines.
     // The first line of a block is its label: type a language there any time to change it.
-    // A block is dark text-editor style: Consolas on a dark background, with syntax colors.
+    // A block looks like HackMD / GitHub: a light rounded box with a thin border and padding, the language in
+    // small gray letters at its top right, Consolas text and GitHub-light syntax colors.
     partial class NoteForm
     {
-        static readonly Color CodeBack = Color.FromArgb(0x1E, 0x1F, 0x22);
-        static readonly Color CodeText = Color.FromArgb(0xD4, 0xD4, 0xD4);
-        static readonly Color CodeLabel = Color.FromArgb(0x8C, 0x8C, 0x8C);
-        static readonly Color CKeyword = Color.FromArgb(0x56, 0x9C, 0xD6);
-        static readonly Color CString = Color.FromArgb(0xCE, 0x91, 0x78);
-        static readonly Color CComment = Color.FromArgb(0x6A, 0x99, 0x55);
-        static readonly Color CNumber = Color.FromArgb(0xB5, 0xCE, 0xA8);
-        static readonly Color CFunction = Color.FromArgb(0xDC, 0xDC, 0xAA);
-        static readonly Color CType = Color.FromArgb(0x4E, 0xC9, 0xB0);
-        static readonly Color CProperty = Color.FromArgb(0x9C, 0xDC, 0xFE);
-        const string CodeFont = "Consolas";
+        static readonly Color CodeBack = Color.FromArgb(0xF6, 0xF8, 0xFA);
+        static readonly Color CodeBorder = Color.FromArgb(0xD0, 0xD7, 0xDE);
+        static readonly Color CodeText = Color.FromArgb(0x24, 0x29, 0x2F);
+        static readonly Color CodeLabel = Color.FromArgb(0x8C, 0x95, 0x9F);
+        static readonly Color CKeyword = Color.FromArgb(0xCF, 0x22, 0x2E);
+        static readonly Color CString = Color.FromArgb(0x0A, 0x30, 0x69);
+        static readonly Color CComment = Color.FromArgb(0x6E, 0x77, 0x81);
+        static readonly Color CNumber = Color.FromArgb(0x05, 0x50, 0xAE);
+        static readonly Color CFunction = Color.FromArgb(0x82, 0x50, 0xDF);
+        static readonly Color CType = Color.FromArgb(0x95, 0x38, 0x00);
+        static readonly Color CProperty = Color.FromArgb(0x05, 0x50, 0xAE);
+        const string CodeFont = "Consolas", LabelFont = "Segoe UI";
+        static int CodePad { get { return S(12); } }      // space between the box edge and the code
 
         Timer codeTimer;
         bool codeBusy;
+        bool mayHaveCode;                                       // this note has (or had) a code block
+        readonly List<int[]> codeBoxes = new List<int[]>();     // first and last character of each block
+
+        // ---------- the box drawn around each block ----------
+        // Finds the blocks (a moment after typing stops, not while painting)
+        void RefreshCodeBoxes()
+        {
+            if (IsDisposed || !text.IsHandleCreated) return;
+            if (!mayHaveCode)
+            {
+                if (codeBoxes.Count > 0) { codeBoxes.Clear(); text.Invalidate(); }
+                return;
+            }
+            var found = new List<int[]>();
+            int ss, sl;
+            Point view = SaveView(out ss, out sl);
+            try
+            {
+                string t = text.Text;
+                int ls = 0, blockStart = -1, prevEnd = 0;
+                while (true)
+                {
+                    int le = t.IndexOf('\n', ls);
+                    if (le < 0) le = t.Length;
+                    bool code = IsCodeLine(ls);
+                    if (code && blockStart < 0) blockStart = ls;
+                    if (!code && blockStart >= 0) { found.Add(new[] { blockStart, prevEnd }); blockStart = -1; }
+                    prevEnd = le;
+                    if (le >= t.Length) break;
+                    ls = le + 1;
+                }
+                if (blockStart >= 0) found.Add(new[] { blockStart, prevEnd });
+            }
+            catch { }
+            finally
+            {
+                codeBoxes.Clear();
+                codeBoxes.AddRange(found);
+                RestoreView(view, ss, sl);
+            }
+        }
+
+        // Called after the text box paints: fills the parts of each block that have no text in them (padding,
+        // the space after short lines, the rounded corners) and draws the thin border, so a block reads as one box
+        public void PaintCodeBoxes()
+        {
+            if (codeBoxes.Count == 0 || !text.IsHandleCreated) return;
+            int n = text.TextLength;
+            int left = S(2), right = viewport.ClientSize.Width - S(4);
+            if (right <= left + S(30)) return;
+            int lineH = Math.Max(text.Font.Height, S(10));
+            string t = text.Text;
+            using (Graphics g = text.CreateGraphics())
+            using (var fill = new SolidBrush(CodeBack))
+            using (var pen = new Pen(CodeBorder))
+            {
+                g.SmoothingMode = SmoothingMode.AntiAlias;
+                foreach (int[] b in codeBoxes)
+                {
+                    int s0 = Math.Min(b[0], n), e0 = Math.Min(b[1], n);
+                    Point ps = text.GetPositionFromCharIndex(s0);
+                    Point pe = text.GetPositionFromCharIndex(e0);
+                    int top = ps.Y - S(3);
+                    int bottom = e0 < n ? text.GetPositionFromCharIndex(e0 + 1).Y : pe.Y + lineH;
+                    if (bottom < 0 || top > text.ClientSize.Height || bottom <= top) continue;
+                    var box = new Rectangle(left, top, right - left, bottom - top);
+                    using (var path = RoundRect(box, S(6)))
+                    {
+                        g.SetClip(path);
+                        g.FillRectangle(fill, left, top, right - left, ps.Y - top);           // top padding
+                        int ls = s0;
+                        while (true)
+                        {
+                            int le = t.IndexOf('\n', ls);
+                            if (le < 0 || le > e0) le = e0;
+                            Point a = text.GetPositionFromCharIndex(ls);
+                            Point z = text.GetPositionFromCharIndex(le);
+                            int nextY = le < n ? text.GetPositionFromCharIndex(le + 1).Y : z.Y + lineH;
+                            if (le >= e0) nextY = bottom;
+                            g.FillRectangle(fill, left, a.Y, Math.Max(0, a.X - left), Math.Max(0, nextY - a.Y));   // left of the text
+                            g.FillRectangle(fill, z.X, z.Y, Math.Max(0, right - z.X), Math.Max(0, nextY - z.Y));   // after the line
+                            if (le >= e0) break;
+                            ls = le + 1;
+                        }
+                        g.ResetClip();
+                        g.DrawPath(pen, path);
+                    }
+                }
+            }
+        }
+
+        void NoteMayHaveCode(string rtf)
+        {
+            if (rtf != null && rtf.Contains("\\red246\\green248\\blue250")) mayHaveCode = true;
+        }
 
         // ---------- is this line inside a code block? ----------
         bool IsCodeLine(int lineStart)
@@ -59,6 +158,32 @@ namespace Stickies_Window
             SetEffect(text, CFM_BOLD, false);
             SetEffect(text, CFM_UNDERLINE, false);
             SetEffect(text, CFM_STRIKEOUT, false);
+            text.SelectionIndent = CodePad;
+            text.SelectionRightIndent = CodePad;
+            text.SelectionAlignment = HorizontalAlignment.Left;
+        }
+
+        // The language label: small gray letters at the right
+        void LabelFormat(int start, int length)
+        {
+            text.Select(start, length);
+            Font f = text.SelectionFont ?? text.Font;
+            SetFace(text, LabelFont);
+            CHARFORMAT2 cf = NewCf(CFM_SIZE);
+            cf.yHeight = LabelTwips(f.Size);
+            SetCf(text, cf);
+            SetBack(text, CodeBack);
+            SetTextColor(text, CodeLabel);
+            SetEffect(text, CFM_ITALIC, false);
+            SetEffect(text, CFM_BOLD, false);
+            text.SelectionIndent = CodePad;
+            text.SelectionRightIndent = CodePad;
+            text.SelectionAlignment = HorizontalAlignment.Right;
+        }
+
+        static int LabelTwips(float bodySize)
+        {
+            return (int)Math.Round(Math.Max(7f, Math.Min(bodySize * 0.75f, 10f)) * 20);
         }
 
         void NormalFormat(int start, int length)
@@ -105,13 +230,14 @@ namespace Stickies_Window
                 }
 
                 // Enter on an empty line just after another empty code line: leave the block
-                if (line.Length == 0 && ls > 0)
+                // (lines holding only the indent count as empty)
+                if (line.Trim().Length == 0 && ls > 0)
                 {
                     int pe = ls - 1;                                   // the line break ending the previous line
                     int ps = pe == 0 ? 0 : t.LastIndexOf('\n', pe - 1) + 1;
-                    if (pe == ps && IsCodeLineKeepView(ps))
+                    if (t.Substring(ps, pe - ps).Trim().Length == 0 && IsCodeLineKeepView(ps))
                     {
-                        ReplaceStyled(ps, ls - ps + (le < t.Length ? 1 : 0), "\n", false, ps);
+                        ReplaceStyled(ps, le - ps + (le < t.Length ? 1 : 0), "\n", false, ps);
                         return true;
                     }
                 }
@@ -154,18 +280,28 @@ namespace Stickies_Window
                     SetBack(tmp, CodeBack);
                     SetTextColor(tmp, CodeText);
                     SetEffect(tmp, CFM_ITALIC, false);
+                    tmp.SelectionIndent = CodePad;
+                    tmp.SelectionRightIndent = CodePad;
                     if (labelLen > 0)
                     {
                         tmp.Select(0, labelLen);
+                        SetFace(tmp, LabelFont);
+                        CHARFORMAT2 cf = NewCf(CFM_SIZE);
+                        cf.yHeight = LabelTwips(f.Size);
+                        SetCf(tmp, cf);
                         SetTextColor(tmp, CodeLabel);
-                        SetEffect(tmp, CFM_ITALIC, true);
+                        tmp.SelectionAlignment = HorizontalAlignment.Right;
                     }
+                    mayHaveCode = true;
                 }
                 else
                 {
                     SetFace(tmp, text.Font.Name);
                     ClearBack(tmp);
                     SetTextColor(tmp, DefaultText);
+                    tmp.SelectionIndent = 0;
+                    tmp.SelectionRightIndent = 0;
+                    tmp.SelectionAlignment = HorizontalAlignment.Left;
                 }
                 string rtf = StripFinalPar(tmp.Rtf);
                 text.Select(start, Math.Max(0, Math.Min(length, text.TextLength - start)));
@@ -182,7 +318,7 @@ namespace Stickies_Window
             {
                 codeTimer = new Timer();
                 codeTimer.Interval = 350;
-                codeTimer.Tick += (s, e) => { codeTimer.Stop(); HighlightBlockAtCaret(); };
+                codeTimer.Tick += (s, e) => { codeTimer.Stop(); HighlightBlockAtCaret(); RefreshCodeBoxes(); };
             }
             codeTimer.Stop();
             codeTimer.Start();
@@ -232,7 +368,7 @@ namespace Stickies_Window
                 if (auto) lang = DetectLanguage(body);
                 else lang = NormalizeLanguage(label);
 
-                CodeFormat(blockStart, labelEnd - blockStart + (labelEnd < text.TextLength ? 1 : 0), CodeLabel, true);
+                LabelFormat(blockStart, labelEnd - blockStart + (labelEnd < text.TextLength ? 1 : 0));
                 if (blockEnd > bodyStart)
                 {
                     CodeFormat(bodyStart, blockEnd - bodyStart, CodeText, false);
